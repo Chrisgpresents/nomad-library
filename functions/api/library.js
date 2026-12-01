@@ -30,7 +30,7 @@ const nameInPage = html => {
   return part || "";
 };
 // Every address on the page that is plainly a library catalog, in page order. One cheap scan, so a big homepage stays fast.
-const CATALOG_URL = /https?:\/\/[^\s"'<>()]*?(?:bibliocommons\.com|aspendiscovery\.org|iiivega\.com|\/iii\/encore|polarislibrary\.com|\/polaris\/|\.sirsi\.net|\/client\/[a-z]{2}_[A-Z]{2}|\/eg2?\/opac|\/cgi-bin\/koha|\/search~S\d|ls2pac|biblionix\.com|booksys\.net|spydus|CorvinaWeb|\/search\/-\/search|\/Mediensuche\/|\/Permalink\.aspx\?)[^\s"'<>()]*/g;
+const CATALOG_URL = /https?:\/\/[^\s"'<>()]*?(?:bibliocommons\.com|aspendiscovery\.org|\.oslri\.net|iiivega\.com|\/iii\/encore|polarislibrary\.com|\/polaris\/|\.sirsi\.net|\/client\/[a-z]{2}_[A-Z]{2}|\/eg2?\/opac|\/cgi-bin\/koha|\/search~S\d|ls2pac|biblionix\.com|booksys\.net|spydus|CorvinaWeb|\/search\/-\/search|\/Mediensuche\/|\/Permalink\.aspx\?)[^\s"'<>()]*/g;
 function catalogUrls(html) {
   const out = [];
   for (const m of html.matchAll(CATALOG_URL)) { const u = decode(m[0]); if (!/gateway\.bibliocommons|cdn|assets|\.(js|css|png|jpe?g|svg|gif)(\?|$)/i.test(u) && !out.includes(u)) out.push(u); if (out.length >= 8) break; }
