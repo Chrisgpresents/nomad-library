@@ -113,13 +113,20 @@ await test("an Aspen catalog that links to a sister catalog keeps its own addres
   const a = await ask("https://librarycat.marionfl.org/");
   assert.equal(a.body.vendor, "aspen"); assert.equal(a.body.host, "librarycat.marionfl.org");
 });
-await test("an Ocean State Libraries catalog (Rhode Island's Aspen) is recognized and copied as one state-wide copy", async () => {
+await test("an Ocean State Libraries catalog (Rhode Island's Aspen) is recognized, with copies off by default", async () => {
   const c = readCatalogLink("https://wwpl.oslri.net/");
   assert.equal(c.system, "aspen"); assert.equal(c.host, "wwpl.oslri.net");
   assert.equal(c.find, "https://wwpl.oslri.net/Search/Results?lookfor={q}&searchIndex=Keyword&searchSource=local");
-  assert.equal(readerId(c), "aspen.catalog.oslri.net");
-  assert.equal(readerId(readCatalogLink("https://barringtonlibrary.oslri.net/")), "aspen.catalog.oslri.net");
-  assert.equal(readerId(readCatalogLink("https://catalog.oslri.net/")), "aspen.catalog.oslri.net", "a member host serves the state catalog");
+  // the switch is off: no copy id, so the site queues nothing and promises nothing
+  assert.equal(readerId(c), "");
+  assert.equal(readerId(readCatalogLink("https://catalog.oslri.net/")), "", "a member host serves the state catalog");
+  const chooser = readCatalogLink("https://catalog.oslri.net/");
+  assert.equal(chooser.system, "aspen", "the catalog is still recognized, so Check at works");
+  // with the switch on, every oslri.net host maps to the one shared copy
+  assert.equal(readerId(c, true), "aspen.catalog.oslri.net");
+  assert.equal(readerId(readCatalogLink("https://barringtonlibrary.oslri.net/"), true), "aspen.catalog.oslri.net");
+  assert.equal(readerId(chooser, true), "aspen.catalog.oslri.net", "a member host serves the state catalog");
+  assert.equal(c.system, "aspen");
   assert.ok(isReaderLib("aspen.catalog.oslri.net"));
   const back = readerCatalog("aspen.catalog.oslri.net", "https://wwpl.oslri.net/");
   assert.equal(back.url, "https://wwpl.oslri.net/"); assert.equal(back.find, c.find);

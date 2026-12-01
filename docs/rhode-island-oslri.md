@@ -11,10 +11,11 @@ Rhode Island's public libraries run Aspen Discovery on per-library hosts under o
 
 ## What the site does now (nomad-library, branch `aspen-oslri`)
 
-- `public/catalog.js`: `.oslri.net` added to the Aspen detection; "aspen" added to `READER_SYSTEMS`; `readerId()` maps every oslri.net host (member or chooser) to the single id `aspen.catalog.oslri.net`, because one copy covers the state. Other Aspen hosts get no copy id, so the site does not promise them a copy.
+- `public/catalog.js`: `.oslri.net` added to the Aspen detection; "aspen" added to `READER_SYSTEMS`; `readerId()` maps every oslri.net host (member or chooser) to the single id `aspen.catalog.oslri.net` because one copy covers the state, and it sits behind `OSLRI_COPY`, which is off by default. Other Aspen hosts get no copy id, so the site does not promise them a copy.
 - `functions/api/library.js`: `.oslri.net` added to the catalog-link scan, so pasting a RI library's own website finds its catalog.
 - `public/catalogs.json`: 48 entries, one per RI public library in `public/directory.json` (the IMLS FY2022 list). Names match `directory.json` exactly and map to the right host where OSLRI's display name differs: Providence Community Library to clpvd, Mayor Salvatore Mancini Union Free Library to nprovlib, Westerly Public Library to westerlylibrary, Cross' Mills Public Library to crossmills, Pascoag Free Public Library to pascoaglibrary, Libraries of Foster to fosterlibraries, Glocester Manton Free Public Library and Harmony Library both to glocesterlibraries, Maury Loontjens Memorial Library (narragansett) to narlib, Brownell Library, Home of Little Compton to brownell-libraryri. Skipped on purpose: olis (state agency), stgeorges (school library), researchprovlib (Providence Public Library special collections), catalog.oslri.net (chooser), ezone (donation page).
 - Behavior today: a visitor picks the library, gets its own catalog link, browses the national shelf, and every Check at and hold button opens that library's own Aspen host in their browser.
+- Copies are off by default through `OSLRI_COPY` in `public/catalog.js`, so an RI library shows its catalog link and Check at and nothing else.
 
 ## What the copier does now (nomad-library-data, branch `aspen-oslri`)
 
@@ -77,7 +78,7 @@ What an allowed run would look like (one library, dry, writes outside the repo):
 ONLY_URLS="aspen.catalog.oslri.net|https://wwpl.oslri.net/" node crawl.mjs --out /tmp/oslri-try --state /tmp/oslri-try/state --only aspen.catalog.oslri.net --budget-min 40 --dry
 ```
 
-- If it copies: check per-format counts, the `na` flag, 5 sample DVD rows for mislabelled books, and whether the 400-page cap line appears. Then decide shared copy versus 48 ids. Then queue RI by opening one library on the site so `/api/want` records it.
+- If it copies: check per-format counts, the `na` flag, 5 sample DVD rows for mislabelled books, and whether the 400-page cap line appears. Then decide shared copy versus 48 ids. Then queue RI: flip `OSLRI_COPY` to true in `public/catalog.js` first, then open one library on the site so `/api/want` records it.
 
 ## Files and checks
 
