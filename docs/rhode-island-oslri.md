@@ -68,7 +68,7 @@ Run https://github.com/daxtron2/nomad-library-data/actions/runs/46595856687 fail
 
 The runner step is done and failed: no copy exists or will be produced from a GitHub runner either.
 
-What remains is OSLRI themselves allowing access, through the draft email in `docs/oslri-request.md`, which has not been sent. Nothing else is outstanding.
+What remains is OSLRI themselves allowing access, through a draft email kept outside the repo, not yet sent. Nothing else is outstanding.
 
 Until they answer, the site works only through the catalog link and Check at, and the reader is dormant. Nothing promises a shelf that does not exist, because the copier fails closed.
 
