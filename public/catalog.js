@@ -6,7 +6,7 @@ const SYSTEMS = [
   // [code, test on the whole address]
   ["bibliocommons", /\.bibliocommons\.com/i],
   ["enterprise", /\.sirsi\.net|\/client\/[a-z]{2}_[A-Z]{2}\b/i],   // before Aspen: Aspen's "/search/results" test matches Enterprise links too
-  ["aspen", /aspendiscovery\.org|[?&]browseCategory=|\/(Search\/Results|GroupedWork|Union\/Search|MyAccount\/Home)\b/i],
+  ["aspen", /aspendiscovery\.org|\.oslri\.net|[?&]browseCategory=|\/(Search\/Results|GroupedWork|Union\/Search|MyAccount\/Home)\b/i],
   ["vega", /iiivega\.com/i],
   ["encore", /\/iii\/encore/i],
   ["polaris", /polarislibrary\.com|\/polaris\//i],
@@ -112,7 +112,7 @@ export function searchLink(cat, title) {
 // Library ids look like "vega.sdpl.na5.iiivega.com" ("<system>.<host>", plus "_<scope>" for some systems). BiblioCommons
 // slugs never contain a dot, so a dot is how both the page and the server tell them apart.
 export const isReaderLib = lib => typeof lib === "string" && /^[a-z0-9]+\.[a-z0-9.-]+(_[a-z0-9-]+)?$/.test(lib);
-export const READER_SYSTEMS = ["vega", "polaris", "enterprise", "carl", "spydus", "encore", "corvina", "open", "koha"];
+export const READER_SYSTEMS = ["vega", "polaris", "enterprise", "carl", "spydus", "encore", "corvina", "open", "koha", "aspen"];
 // A catalog link -> the id we copy it under, or "" when we can't copy that system yet.
 // These mirror libFromUrl() in nomad-library-data/readers/<system>.mjs; the copier refuses a link whose id differs.
 export function readerId(cat) {
@@ -124,6 +124,12 @@ export function readerId(cat) {
   let u; try { u = new URL(cat.url); } catch { return ""; }
   if (!/^https?:$/.test(u.protocol)) return "";
   const host = u.hostname.toLowerCase(), clean = id => id.replace(/[^a-z0-9._-]/g, "-");
+  if (cat.system === "aspen") {
+    // Only the Rhode Island consortium is copied. Its member hosts all serve the state catalog, so one copy covers
+    // every library there; every other Aspen host is walled (Cloudflare or Anubis), so it gets no id and no promise.
+    const h = u.hostname.toLowerCase().replace(/^www\./, "");
+    return /(^|\.)oslri\.net$/.test(h) ? "aspen.catalog.oslri.net" : "";
+  }
   if (cat.system === "polaris") {
     const c = (u.searchParams.get("ctx") || "").toLowerCase();
     return clean("polaris." + host + (/^[0-9.]+$/.test(c) ? "_" + c.replace(/\./g, "-") : ""));

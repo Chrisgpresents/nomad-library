@@ -113,6 +113,36 @@ await test("an Aspen catalog that links to a sister catalog keeps its own addres
   const a = await ask("https://librarycat.marionfl.org/");
   assert.equal(a.body.vendor, "aspen"); assert.equal(a.body.host, "librarycat.marionfl.org");
 });
+await test("an Ocean State Libraries catalog (Rhode Island's Aspen) is recognized and copied as one state-wide copy", async () => {
+  const c = readCatalogLink("https://wwpl.oslri.net/");
+  assert.equal(c.system, "aspen"); assert.equal(c.host, "wwpl.oslri.net");
+  assert.equal(c.find, "https://wwpl.oslri.net/Search/Results?lookfor={q}&searchIndex=Keyword&searchSource=local");
+  assert.equal(readerId(c), "aspen.catalog.oslri.net");
+  assert.equal(readerId(readCatalogLink("https://barringtonlibrary.oslri.net/")), "aspen.catalog.oslri.net");
+  assert.equal(readerId(readCatalogLink("https://catalog.oslri.net/")), "aspen.catalog.oslri.net", "a member host serves the state catalog");
+  assert.ok(isReaderLib("aspen.catalog.oslri.net"));
+  const back = readerCatalog("aspen.catalog.oslri.net", "https://wwpl.oslri.net/");
+  assert.equal(back.url, "https://wwpl.oslri.net/"); assert.equal(back.find, c.find);
+  // a library website whose catalog link is its *.oslri.net host
+  internet({ "https://westwarwicklibrary.org": { html: '<title>Home | West Warwick Public Library</title><a href="https://wwpl.oslri.net/">Catalog</a>' } }, {});
+  const r = await ask("westwarwicklibrary.org");
+  assert.equal(r.status, 404); assert.equal(r.body.unsupported, true);
+  assert.equal(r.body.catalog.system, "aspen"); assert.equal(r.body.catalog.url, "https://wwpl.oslri.net/");
+});
+await test("an Aspen catalog outside Rhode Island gets no copy id, so the site promises nothing", async () => {
+  const root = readCatalogLink("https://roxbury.aspendiscovery.org/");
+  assert.equal(root.system, "aspen"); assert.equal(readerId(root), "");
+  const walls = readCatalogLink("https://roxbury.aspendiscovery.org/?browseCategory=roxbury_new_york_times_best_sellers");
+  assert.equal(walls.system, "aspen", "the catalog is still recognized, so Check at works");
+  assert.equal(readerId(walls), "", "a walled Aspen host is never copied, so it is never promised");
+  // only a real dot before oslri.net counts: a lookalike host is not the consortium
+  const near = readCatalogLink("https://evil-oslri.net/?browseCategory=x");
+  assert.equal(near.system, "aspen"); assert.equal(readerId(near), "");
+  // the shared Rhode Island id still builds a usable Check at link without a saved catalog link
+  const cat = readerCatalog("aspen.catalog.oslri.net");
+  assert.equal(cat.system, "aspen"); assert.equal(cat.host, "catalog.oslri.net");
+  assert.equal(cat.find, "https://catalog.oslri.net/Search/Results?lookfor={q}&searchIndex=Keyword&searchSource=local");
+});
 await test("a German OCLC OPEN catalog is recognized from its link, its pages, or a library website's Katalog link", async () => {
   internet({ "https://katalog.stadtbuecherei.frankfurt.de": { status: 403 } }, {});
   const a = await ask("https://katalog.stadtbuecherei.frankfurt.de/Mediensuche/Einfache-Suche?id=2461829");
