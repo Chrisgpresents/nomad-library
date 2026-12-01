@@ -1,6 +1,6 @@
 # Rhode Island: Ocean State Libraries (Aspen Discovery)
 
-Rhode Island's public libraries run Aspen Discovery on per-library hosts under oslri.net. The site side is done: West Warwick works through its catalog link and Check at. No shelf copy exists, because the catalog refuses non-browser clients from every address tried, including a GitHub Actions runner. The copier side is written and fixture-tested; no live run has got past the wall.
+Rhode Island's public libraries run Aspen Discovery on per-library hosts under oslri.net. The site side is done: a visitor pastes any RI library's catalog link or its own website, and Check at opens that library's catalog. No shelf copy exists, because the catalog refuses non-browser clients from every address tried, including a GitHub Actions runner. The copier side is written and fixture-tested; no live run has got past the wall.
 
 ## What the library runs
 
@@ -13,9 +13,9 @@ Rhode Island's public libraries run Aspen Discovery on per-library hosts under o
 
 - `public/catalog.js`: `.oslri.net` added to the Aspen detection; "aspen" added to `READER_SYSTEMS`; `readerId()` maps every oslri.net host (member or chooser) to the single id `aspen.catalog.oslri.net` because one copy covers the state, and it sits behind `OSLRI_COPY`, which is off by default. Other Aspen hosts get no copy id, so the site does not promise them a copy.
 - `functions/api/library.js`: `.oslri.net` added to the catalog-link scan, so pasting a RI library's own website finds its catalog.
-- `public/catalogs.json`: 48 entries, one per RI public library in `public/directory.json` (the IMLS FY2022 list). Names match `directory.json` exactly and map to the right host where OSLRI's display name differs: Providence Community Library to clpvd, Mayor Salvatore Mancini Union Free Library to nprovlib, Westerly Public Library to westerlylibrary, Cross' Mills Public Library to crossmills, Pascoag Free Public Library to pascoaglibrary, Libraries of Foster to fosterlibraries, Glocester Manton Free Public Library and Harmony Library both to glocesterlibraries, Maury Loontjens Memorial Library (narragansett) to narlib, Brownell Library, Home of Little Compton to brownell-libraryri. Skipped on purpose: olis (state agency), stgeorges (school library), researchprovlib (Providence Public Library special collections), catalog.oslri.net (chooser), ezone (donation page).
-- Behavior today: a visitor picks the library, gets its own catalog link, browses the national shelf, and every Check at and hold button opens that library's own Aspen host in their browser.
-- Copies are off by default through `OSLRI_COPY` in `public/catalog.js`, so an RI library shows its catalog link and Check at and nothing else.
+- `public/catalogs.json`: unchanged. It has no reader: the page stopped fetching it (and `/api/catalogs`) in 99fa3f0, so an RI library is not pre-mapped. A visitor reaches one by pasting its catalog link or its own website, and `*.oslri.net` is recognized either way.
+- Behavior today: a visitor pastes a RI library's catalog link or its own website, the site finds the `*.oslri.net` catalog, and every Check at and hold button opens that library's own Aspen host in their browser.
+- Copies are off by default through `OSLRI_COPY` in `public/catalog.js`, so an RI catalog shows Check at and no copy.
 
 ## What the copier does now (nomad-library-data, branch `aspen-oslri`)
 
@@ -70,7 +70,7 @@ The runner step is done and failed: no copy exists or will be produced from a Gi
 
 What remains is OSLRI themselves allowing access, through a draft email kept outside the repo, not yet sent. Nothing else is outstanding.
 
-Until they answer, the site works only through the catalog link and Check at, and the reader is dormant. Nothing promises a shelf that does not exist, because the copier fails closed.
+Until they answer, the site works only when a visitor pastes a RI library's catalog link or its website, with Check at opening that catalog, and the reader is dormant. Nothing promises a shelf that does not exist, because the copier fails closed.
 
 What an allowed run would look like (one library, dry, writes outside the repo):
 
