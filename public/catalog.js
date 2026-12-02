@@ -14,7 +14,7 @@ const SYSTEMS = [
   ["koha", /\/cgi-bin\/koha|koha/i],
   ["corvina", /corvinaweb/i],   // before Sierra: "/WebPac/CorvinaWeb" would read as Sierra's WebPAC
   ["monguz", /akfweb|\/(search|results)\/-\/(search|results)\b/i],   // Monguz's Liferay portal (fszekonline.fszek.hu); same backend as Corvina
-  ["sierra", /\/search~S\d+|\/search\/[a-zX]\?|\/patroninfo|\/screens\/|webpac/i],
+  ["sierra", /\/search~S\d+|\/search\/[a-zX](\?|$)|\/record=b\d+|\/patroninfo|\/screens\/|webpac/i],
   ["carl", /ls2pac\.|carlconnect|carl\.org|[a-z0-9-]+\.tlcdelivers\.com|[?#&]section=(search|home)/i],
   ["spydus", /spydus/i],
   ["open", /\/Mediensuche\/|\/Permalink\.aspx\?(id|search|searchhash)=|OCLC\.OPEN/i],   // OCLC OPEN (German/Austrian "Katalogportal")
@@ -112,7 +112,7 @@ export function searchLink(cat, title) {
 // Library ids look like "vega.sdpl.na5.iiivega.com" ("<system>.<host>", plus "_<scope>" for some systems). BiblioCommons
 // slugs never contain a dot, so a dot is how both the page and the server tell them apart.
 export const isReaderLib = lib => typeof lib === "string" && /^[a-z0-9]+\.[a-z0-9.-]+(_[a-z0-9-]+)?$/.test(lib);
-export const READER_SYSTEMS = ["vega", "polaris", "enterprise", "carl", "spydus", "encore", "corvina", "open", "koha"];
+export const READER_SYSTEMS = ["vega", "polaris", "enterprise", "carl", "spydus", "encore", "corvina", "open", "koha", "sierra"];
 // A catalog link -> the id we copy it under, or "" when we can't copy that system yet.
 // These mirror libFromUrl() in nomad-library-data/readers/<system>.mjs; the copier refuses a link whose id differs.
 export function readerId(cat) {
@@ -154,6 +154,11 @@ export function readerId(cat) {
     const lim = [u.searchParams.get("branch"), ...u.searchParams.getAll("limit").map(l => (l.match(/^(?:homebranch|holdingbranch|branch):(.+)$/i) || [])[1])]
       .find(x => x && /^[A-Za-z0-9_-]{1,20}$/.test(x)) || "";
     return clean("koha." + host + (lim ? "_" + lim.toLowerCase() : ""));
+  }
+  if (cat.system === "sierra") {   // one search scope of a shared catalog: /search~S3, /record=b123~S3 or ?searchscope=3 (sierra.mjs libFromUrl)
+    let path = u.pathname; try { path = decodeURIComponent(path); } catch {}
+    const sc = (path.match(/~S(\d{1,3})(?![0-9])/i) || [])[1] || (/^\d{1,3}$/.test(u.searchParams.get("searchscope") || "") ? u.searchParams.get("searchscope") : "");
+    return clean("sierra." + host.replace(/^www\./, "") + (sc ? "_s" + +sc : ""));
   }
   if (cat.system === "carl") return /^(www\.)?tlcdelivers\.com$/.test(host) ? "" : clean("carl." + host);   // tlcdelivers.com itself is the vendor's site
   return "";

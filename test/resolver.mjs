@@ -108,6 +108,16 @@ await test("a Koha catalog gets a copy id the copier's reader agrees with (nomad
   if (ko) for (const u of ["https://catalog.cclsny.org/cgi-bin/koha/opac-detail.pl?biblionumber=1", "https://catalog.cclsny.org/cgi-bin/koha/opac-search.pl?q=x&limit=branch:FRANKLNVIL"])
     assert.equal(ko.libFromUrl(u).id, id(u));
 });
+await test("a Sierra WebPAC catalog gets a copy id the copier's reader agrees with (nomad-library-data/readers/sierra.mjs libFromUrl)", async () => {
+  const id = u => readerId(readCatalogLink(u));
+  assert.equal(id("https://classic.cincinnatilibrary.org/record=b1935053"), "sierra.classic.cincinnatilibrary.org");
+  assert.equal(id("https://marinet.lib.ca.us/search~S3/X?SEARCH=alien"), "sierra.marinet.lib.ca.us_s3");
+  assert.equal(id("https://www.coolcat.org/search/X"), "sierra.coolcat.org");
+  assert.ok(isReaderLib("sierra.marinet.lib.ca.us_s3"));
+  const si = await import("../../nomad-library-data/readers/sierra.mjs").catch(() => null);   // both repos side by side: ids must match
+  if (si) for (const u of ["https://classic.cincinnatilibrary.org/record=b1935053", "https://marinet.lib.ca.us/search~S3/X?SEARCH=alien", "https://www.coolcat.org/search/X", "https://catalog.plsinfo.org/patroninfo~S12", "https://library.cityofdenton.com/search/X?searchscope=4"])
+    assert.equal(si.libFromUrl(u).id, id(u));
+});
 await test("an Aspen catalog that links to a sister catalog keeps its own address (Marion County, #89)", async () => {
   internet({ "https://librarycat.marionfl.org": { html: '<title>Marion County Public Library System</title><form action="/Search/Results"></form><a href="/MyAccount/Home">Account</a><a href="https://marionkids.aspendiscovery.org/">Kids catalog</a>' } }, {});
   const a = await ask("https://librarycat.marionfl.org/");

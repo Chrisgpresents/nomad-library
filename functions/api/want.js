@@ -5,7 +5,7 @@
 import { json, libraryInfo, SLUG_RE } from "../../lib/core.js";
 import { isReaderLib, READER_SYSTEMS, readerId, readCatalogLink } from "../../public/catalog.js";
 
-const MAX_WANTED = 3000;  // a ceiling so nobody can queue the whole world (600 until 11.1.26, when ~430 Vega/Polaris/Enterprise/CARL libraries were queued)
+const MAX_WANTED = 6000;  // 3000 until 12.2.26, when Sierra and the libraries people had asked for before their reader existed were queued; a ceiling so nobody can queue the whole world (600 until 11.1.26, when ~430 Vega/Polaris/Enterprise/CARL libraries were queued)
 
 export async function onRequestGet({ request, env }) {
   // private: only the copier (GitHub secret WANT_KEY) reads the list

@@ -17,7 +17,7 @@ const KNOWN_SITES = {
 // A catalog system named in a page (also works on the "blocked" page some catalogs send programs).
 const PAGE_SIGNS = [["aspen", /aspendiscovery|Aspen Discovery/i], ["vega", /iiivega|Vega Discover/i], ["polaris", /PowerPAC|\/polaris\//i],
   ["enterprise", /SirsiDynix Enterprise|\/client\/en_US\//], ["koha", /cgi-bin\/koha|Koha online catalog/i], ["evergreen", /\/eg\/opac|Evergreen/],
-  ["encore", /\/iii\/encore/i], ["carl", /CARL[•.]?Connect|ls2pac/i],
+  ["encore", /\/iii\/encore/i], ["carl", /CARL[•.]?Connect|ls2pac/i], ["sierra", /\/search~S\d+|\/patroninfo~S\d+|\/screens\/opacmenu/i],
   ["corvina", /CorvinaWeb/], ["monguz", /GenericSearch_WAR_akfweb/],
   ["open", /OCLC\.OPEN\.PL\.DNN|\/Mediensuche\/Einfache-Suche/i]];
 const systemInPage = html => (PAGE_SIGNS.find(([, re]) => re.test(html)) || [""])[0];

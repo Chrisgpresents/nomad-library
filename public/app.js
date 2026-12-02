@@ -547,7 +547,11 @@ const coverUrl = (c, sc) => {
   const [, isbn, upc, oclc] = c.split("~");
   return `https://secure.syndetics.com/index.aspx?isbn=${isbn}/MC.GIF&client=${encodeURIComponent(sc)}&type=xw12&oclc=${oclc}&upc=${upc}`;
 };
+// Polaris opens a record only with pos=1 in the link ("title.aspx?cn=N" lands on the catalog's search page). Copies
+// made before 12.2.26 carry the old link, so it is completed here.
+const recLink = rec => rec && /\/search\/title\.aspx\?/i.test(rec) && !/[?&]pos=/.test(rec) ? rec.replace(/([?&])cn=/, "$1pos=1&cn=") : rec;
 function fromRow(x, lib, sc, rec) {
+  rec = recLink(rec);
   return {
     id: x[0], title: x[1], sub: x[2], f: x[3], fmt: FMT_NAME[x[3]], disc: x[4] || null, img: coverUrl(x[5], sc),
     avail: !!x[6], holds: x[7], genres: x[8] ? x[8].split(",") : [], tv: !!x[9], plat: x[10],
