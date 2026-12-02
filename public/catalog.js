@@ -2,6 +2,8 @@
 // Shared by the page (app.js) and the server (functions/api/library.js). No network here: it only reads the address.
 // The search link is opened by the visitor's own browser, so it works even when a catalog blocks other websites.
 
+import { UNDER } from "./under.js";
+
 const SYSTEMS = [
   // [code, test on the whole address]
   ["bibliocommons", /\.bibliocommons\.com/i],
@@ -47,6 +49,8 @@ export function readCatalogLink(input, knownSystem = "") {
   if (!/^https?:\/\//i.test(s)) s = "https://" + s;
   let u;
   try { u = new URL(s); } catch { return null; }
+  const under = UNDER[u.hostname.toLowerCase().replace(/^www\./, "")];
+  if (under && under !== s) return readCatalogLink(under);   // a walled catalog: use the library's open one underneath
   if (!/\.[a-z]{2,}$/i.test(u.hostname)) return null;
   const href = u.href, system = knownSystem || catalogSystem(href);
   const o = u.origin, p = u.pathname, qp = u.searchParams;
