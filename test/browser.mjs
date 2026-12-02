@@ -403,9 +403,12 @@ scenario("a genre saved before genres could combine still opens as that one genr
 });
 
 scenario("REAL copy host: the six finished libraries each open from GitHub in a fresh browser, then again warm", async b => {
-  const libs = [["bclsnj", "Burlington County Library System", 28749], ["chipublib", "Chicago Public Library", 29538], ["seattle", "The Seattle Public Library", 19268], ["sfpl", "San Francisco Public Library", 41180], ["aclibrary", "Alameda County Library", 24201], ["aapld", "Algonquin Area Public Library", 16474]];
+  const libs = [["bclsnj", "Burlington County Library System", 28749], ["chipublib", "Chicago Public Library", 33453], ["seattle", "The Seattle Public Library", 19268], ["sfpl", "San Francisco Public Library", 41180], ["aclibrary", "Alameda County Library", 24201], ["aapld", "Algonquin Area Public Library", 16474]];
   const counts = {};
-  for (const [slug, name, total] of libs) {
+  // copies grow (and a library read through its own catalog can change size), so compare against today's copy
+  const live = await fetch(`https://${SNAPHOST}/snap/index.json`).then(r => r.json()).catch(() => ({}));
+  for (const [slug, name, fallback] of libs) {
+    const total = live[slug]?.total || fallback;
     const W = world({ realSnapHost: true, libs: libs.map(l => [l[0], l[1]]) });
     const { page, context } = await newPage(b, W);          // a brand new browser profile: nothing cached
     await page.goto(`https://${HOST}/`, { waitUntil: "domcontentloaded" });
@@ -629,28 +632,28 @@ scenario("home page: one box for the catalog link, three steps, a pasted link op
 });
 
 scenario("a library we cannot read yet: browse the nationwide shelf and check titles at your library", async b => {
-  const W = world({ pages: { "robeson.nccardinal.org": "<title>Robeson County Public Library | NC Cardinal</title>" } });
+  const W = world({ pages: { "denville.aspendiscovery.org": "<title>Denville Free Public Library</title>" } });
   const { page } = await newPage(b, W);
   await page.goto(`https://${HOST}/`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector("#pickInput", { visible: true });
-  await page.type("#pickInput", "https://robeson.nccardinal.org/eg/opac/home"); await page.evaluate(() => document.querySelector("#pickForm").requestSubmit());
+  await page.type("#pickInput", "https://denville.aspendiscovery.org/"); await page.evaluate(() => document.querySelector("#pickForm").requestSubmit());
   const t0 = Date.now();
   await page.waitForSelector("#guestIntro[open]", { timeout: 8000 });
   const intro = await page.$eval("#guestIntro", e => e.textContent.replace(/\s+/g, " "));
-  ok(/We can't read Robeson County Public Library's catalog yet/.test(intro) && /Check at Robeson County Public Library/.test(intro) && /Show me the movies/.test(intro), `a clear pop-up explains it: "${intro.slice(2, 90)}"`);
+  ok(/We can't read Denville's catalog yet/.test(intro) && /Check at Denville/.test(intro) && /Show me the movies/.test(intro), `a clear pop-up explains it: "${intro.slice(2, 90)}"`);
   await waitCards(page, 12);
   note("guest mode: paste a catalog link -> first movies (ms)", Date.now() - t0);
-  ok(/Robeson County Public Library/.test(await page.$eval("#libBtn", e => e.textContent)), "header names the library (from its catalog's page title)");
+  ok(/Denville/.test(await page.$eval("#libBtn", e => e.textContent)), "header names the library");
   const st = await status(page); ok(/\d[\d,]* popular movies/.test(st), `a real nationwide shelf: "${st.trim().slice(0, 40)}"`);
   ok((await page.$$("#grid .avail")).length === 0, "no on-the-shelf / all-out labels (we cannot know)");
   ok(!/DVD|Blu-ray/.test((await page.$$eval("#grid .meta", e => e.slice(0, 20).map(x => x.textContent))).join(" ")), "no format shown either");
   ok(await page.$eval("#fmt", e => getComputedStyle(e).display === "none"), "the Both / Blu-ray / DVD / Games switch is hidden");
   ok(await page.$eval("#sort", e => e.value === "pop" && e.options[0].textContent === "Most popular"), "opens on Most popular");
   ok(!(await page.$("#copyToast")), "no corner card on top of the movies");
-  ok(/popular movies · Tap one to check it at Robeson County Public Library/.test(await status(page)), `a reminder above the movies: "${(await status(page)).slice(0, 80)}"`);
+  ok(/popular movies · Tap one to check it at Denville/.test(await status(page)), `a reminder above the movies: "${(await status(page)).slice(0, 80)}"`);
   await page.type("#q", "godfather"); await sleep(600);
   const sl = await page.$eval("#status a", a => [a.textContent, a.href]).catch(() => null);
-  ok(sl && /Search Robeson County Public Library for “godfather”/.test(sl[0]) && sl[1].includes("robeson.nccardinal.org/eg/opac/results?query=godfather"), `a search offers the library's own catalog (${sl?.[0]})`);
+  ok(sl && /Search Denville for “godfather”/.test(sl[0]) && sl[1].includes("denville.aspendiscovery.org/Search/Results?lookfor=godfather"), `a search offers the library's own catalog (${sl?.[0]})`);
   await page.$eval("#q", e => { e.value = ""; e.dispatchEvent(new Event("input")); }); await sleep(500);
   await page.click("#filtBtn"); await sleep(200);
   ok(!(await page.$("#onShelfF")), "the filters have no 'On the shelf now' toggle");
@@ -658,7 +661,7 @@ scenario("a library we cannot read yet: browse the nationwide shelf and check ti
   await page.click("#grid .card .cover"); await sleep(400);
   const d = await page.$eval("#detailBody", e => ({ links: [...e.querySelectorAll("a")].map(a => [a.textContent.trim(), a.href]), text: e.textContent }));
   const check = d.links.find(l => /^Check at/.test(l[0]));
-  ok(check && check[0] === "Check at Robeson County Public Library" && check[1].startsWith("https://robeson.nccardinal.org/eg/opac/results?query="), `detail button searches the catalog: "${check?.[0]}"`);
+  ok(check && check[0] === "Check at Denville" && check[1].startsWith("https://denville.aspendiscovery.org/Search/Results?lookfor="), `detail button searches the catalog: "${check?.[0]}"`);
   ok(!/Place a hold|Get in line|On the shelf|All checked out/.test(d.text), "no hold button and no shelf status");
   ok(d.links.some(l => /Trailer/.test(l[0])) && d.links.some(l => /IMDb/.test(l[0])), "trailer and IMDb are still there");
   ok(W.searchReqs.length === 0 && W.availReqs.length === 0 && W.wants.length === 0 && W.oldSnapCalls === 0, "no live search, availability, copy request or old snapshot call");
@@ -679,7 +682,7 @@ scenario("a library we cannot read yet: browse the nationwide shelf and check ti
   ok(!(await page.evaluate(() => document.documentElement.innerHTML)).includes("google.com/search"), "no Google search link anywhere");
   await page.evaluate(() => document.querySelector("#detail").close()).catch(() => {}); await sleep(500);
   await page.evaluate(() => document.querySelector("#libBtn").click()); await sleep(200); await page.evaluate(() => document.querySelector("#addLib")?.click()); await page.waitForSelector("#pickInput", { visible: true });
-  await page.$eval("#pickInput", e => { e.value = ""; }); await page.type("#pickInput", "https://robeson.nccardinal.org/eg/opac/home"); await page.evaluate(() => document.querySelector("#pickForm").requestSubmit());
+  await page.$eval("#pickInput", e => { e.value = ""; }); await page.type("#pickInput", "https://denville.aspendiscovery.org/"); await page.evaluate(() => document.querySelector("#pickForm").requestSubmit());
   await sleep(1500);
   ok(!(await page.$("#guestIntro[open]")), "the pop-up shows once per library, not every visit");
   ok(page.errors.length === 0, `no page errors ${page.errors.slice(0, 1)}`);
