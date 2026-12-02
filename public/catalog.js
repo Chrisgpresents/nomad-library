@@ -114,7 +114,7 @@ export function searchLink(cat, title) {
 // Library ids look like "vega.sdpl.na5.iiivega.com" ("<system>.<host>", plus "_<scope>" for some systems). BiblioCommons
 // slugs never contain a dot, so a dot is how both the page and the server tell them apart.
 export const isReaderLib = lib => typeof lib === "string" && /^[a-z0-9]+\.[a-z0-9.-]+(_[a-z0-9-]+)?$/.test(lib);
-export const READER_SYSTEMS = ["vega", "polaris", "enterprise", "carl", "spydus", "encore", "corvina", "open", "koha", "sierra", "atriuum", "bklyn", "apollo"];
+export const READER_SYSTEMS = ["vega", "polaris", "enterprise", "carl", "spydus", "encore", "corvina", "open", "koha", "sierra", "atriuum", "bklyn", "apollo", "evergreen"];
 // A catalog link -> the id we copy it under, or "" when we can't copy that system yet.
 // These mirror libFromUrl() in nomad-library-data/readers/<system>.mjs; the copier refuses a link whose id differs.
 export function readerId(cat) {
@@ -166,6 +166,17 @@ export function readerId(cat) {
   if (cat.system === "apollo") {   // <name>.biblionix.com (apollo.mjs libFromUrl); not the vendor's own site or its image hosts
     const m = host.match(/^([a-z0-9][a-z0-9-]*)\.biblionix\.com$/);
     return m && m[1] !== "www" && !/-images$/.test(m[1]) ? "apollo." + host : "";
+  }
+  if (cat.system === "evergreen") {   // one library of a consortium: ?locg=123, ?org=, ?context_org= or the OpenSearch path org (evergreen.mjs libFromUrl)
+    let scope = "";
+    const os = u.pathname.match(/\/opac\/extras\/opensearch\/[\d.]+\/([^/]+)\//);
+    for (const v of [u.searchParams.get("locg"), u.searchParams.get("org"), u.searchParams.get("context_org"), os && os[1]]) {
+      if (!v || v === "-") continue;
+      const num = v.match(/^(\d+)(?::\d*)?$/);
+      if (num) { scope = num[1] === "1" ? "" : num[1]; break; }
+      if (/^[A-Za-z0-9_-]{1,40}$/.test(v)) { scope = v.toLowerCase(); break; }
+    }
+    return ("evergreen." + host.replace(/^www\./, "") + (scope ? "_" + scope : "")).replace(/[^a-z0-9._-]/g, "-");
   }
   if (cat.system === "atriuum") {   // one host can hold several libraries: /opac/<code>/ names one (atriuum.mjs libFromUrl)
     if (/^(www\.)?booksys\.net$/.test(host)) return "";

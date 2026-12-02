@@ -134,6 +134,15 @@ await test("an Apollo catalog gets a copy id the copier's reader agrees with (no
   const ap = await import("../../nomad-library-data/readers/apollo.mjs").catch(() => null);
   if (ap) for (const u of ["https://killeen.biblionix.com/catalog/", "https://sims.biblionix.com/catalog/?search_biblio=12"]) assert.equal(ap.libFromUrl(u).id, id(u));
 });
+await test("an Evergreen catalog gets a copy id the copier's reader agrees with (nomad-library-data/readers/evergreen.mjs libFromUrl)", async () => {
+  const id = u => readerId(readCatalogLink(u));
+  assert.equal(id("https://evgcatalog.kcls.org/eg/opac/record/535851"), "evergreen.evgcatalog.kcls.org");
+  assert.equal(id("https://evgcatalog.kcls.org/eg/opac/results?query=alien&locg=1492"), "evergreen.evgcatalog.kcls.org_1492");
+  assert.equal(id("https://gapines.org/eg/opac/home?locg=1"), "evergreen.gapines.org");
+  const ev = await import("../../nomad-library-data/readers/evergreen.mjs").catch(() => null);
+  if (ev) for (const u of ["https://evgcatalog.kcls.org/eg/opac/record/535851", "https://evgcatalog.kcls.org/eg/opac/results?query=alien&locg=1492", "https://gapines.org/eg/opac/home?locg=1", "https://www.nccardinal.org/eg/opac/home?locg=309:12", "https://bridgeport.biblio.org/eg2/opac/home"])
+    assert.equal(ev.libFromUrl(u).id, id(u));
+});
 await test("an Aspen catalog that links to a sister catalog keeps its own address (Marion County, #89)", async () => {
   internet({ "https://librarycat.marionfl.org": { html: '<title>Marion County Public Library System</title><form action="/Search/Results"></form><a href="/MyAccount/Home">Account</a><a href="https://marionkids.aspendiscovery.org/">Kids catalog</a>' } }, {});
   const a = await ask("https://librarycat.marionfl.org/");
