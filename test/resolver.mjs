@@ -118,6 +118,15 @@ await test("a Sierra WebPAC catalog gets a copy id the copier's reader agrees wi
   if (si) for (const u of ["https://classic.cincinnatilibrary.org/record=b1935053", "https://marinet.lib.ca.us/search~S3/X?SEARCH=alien", "https://www.coolcat.org/search/X", "https://catalog.plsinfo.org/patroninfo~S12", "https://library.cityofdenton.com/search/X?searchscope=4"])
     assert.equal(si.libFromUrl(u).id, id(u));
 });
+await test("an Atriuum catalog gets a copy id the copier's reader agrees with (nomad-library-data/readers/atriuum.mjs libFromUrl)", async () => {
+  const id = u => readerId(readCatalogLink(u));
+  assert.equal(id("https://mylpl.booksys.net/opac/lpl/index.html#/search"), "atriuum.mylpl.booksys.net_lpl");
+  assert.equal(id("https://rogersplar.booksys.net/"), "atriuum.rogersplar.booksys.net");
+  assert.equal(id("https://www.booksys.net/"), "");
+  const at = await import("../../nomad-library-data/readers/atriuum.mjs").catch(() => null);
+  if (at) for (const u of ["https://mylpl.booksys.net/opac/lpl/index.html#/search", "https://rogersplar.booksys.net/", "https://narls.booksys.net/opac/greene/"])
+    assert.equal(at.libFromUrl(u).id, id(u));
+});
 await test("an Aspen catalog that links to a sister catalog keeps its own address (Marion County, #89)", async () => {
   internet({ "https://librarycat.marionfl.org": { html: '<title>Marion County Public Library System</title><form action="/Search/Results"></form><a href="/MyAccount/Home">Account</a><a href="https://marionkids.aspendiscovery.org/">Kids catalog</a>' } }, {});
   const a = await ask("https://librarycat.marionfl.org/");

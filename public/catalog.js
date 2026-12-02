@@ -112,7 +112,7 @@ export function searchLink(cat, title) {
 // Library ids look like "vega.sdpl.na5.iiivega.com" ("<system>.<host>", plus "_<scope>" for some systems). BiblioCommons
 // slugs never contain a dot, so a dot is how both the page and the server tell them apart.
 export const isReaderLib = lib => typeof lib === "string" && /^[a-z0-9]+\.[a-z0-9.-]+(_[a-z0-9-]+)?$/.test(lib);
-export const READER_SYSTEMS = ["vega", "polaris", "enterprise", "carl", "spydus", "encore", "corvina", "open", "koha", "sierra"];
+export const READER_SYSTEMS = ["vega", "polaris", "enterprise", "carl", "spydus", "encore", "corvina", "open", "koha", "sierra", "atriuum"];
 // A catalog link -> the id we copy it under, or "" when we can't copy that system yet.
 // These mirror libFromUrl() in nomad-library-data/readers/<system>.mjs; the copier refuses a link whose id differs.
 export function readerId(cat) {
@@ -159,6 +159,11 @@ export function readerId(cat) {
     let path = u.pathname; try { path = decodeURIComponent(path); } catch {}
     const sc = (path.match(/~S(\d{1,3})(?![0-9])/i) || [])[1] || (/^\d{1,3}$/.test(u.searchParams.get("searchscope") || "") ? u.searchParams.get("searchscope") : "");
     return clean("sierra." + host.replace(/^www\./, "") + (sc ? "_s" + +sc : ""));
+  }
+  if (cat.system === "atriuum") {   // one host can hold several libraries: /opac/<code>/ names one (atriuum.mjs libFromUrl)
+    if (/^(www\.)?booksys\.net$/.test(host)) return "";
+    const m = u.pathname.match(/^\/(?:opac|libs)\/([A-Za-z0-9-]+)(?:\/|$)/) || u.pathname.match(/^\/api\/v\d+\/([A-Za-z0-9-]+)(?:\/|$)/);
+    return clean("atriuum." + host + (m ? "_" + m[1].toLowerCase() : ""));
   }
   if (cat.system === "carl") return /^(www\.)?tlcdelivers\.com$/.test(host) ? "" : clean("carl." + host);   // tlcdelivers.com itself is the vendor's site
   return "";
