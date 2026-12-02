@@ -127,6 +127,13 @@ await test("an Atriuum catalog gets a copy id the copier's reader agrees with (n
   if (at) for (const u of ["https://mylpl.booksys.net/opac/lpl/index.html#/search", "https://rogersplar.booksys.net/", "https://narls.booksys.net/opac/greene/"])
     assert.equal(at.libFromUrl(u).id, id(u));
 });
+await test("an Apollo catalog gets a copy id the copier's reader agrees with (nomad-library-data/readers/apollo.mjs libFromUrl)", async () => {
+  const id = u => readerId(readCatalogLink(u));
+  assert.equal(id("https://killeen.biblionix.com/catalog/"), "apollo.killeen.biblionix.com");
+  assert.equal(id("https://www.biblionix.com/"), "");
+  const ap = await import("../../nomad-library-data/readers/apollo.mjs").catch(() => null);
+  if (ap) for (const u of ["https://killeen.biblionix.com/catalog/", "https://sims.biblionix.com/catalog/?search_biblio=12"]) assert.equal(ap.libFromUrl(u).id, id(u));
+});
 await test("an Aspen catalog that links to a sister catalog keeps its own address (Marion County, #89)", async () => {
   internet({ "https://librarycat.marionfl.org": { html: '<title>Marion County Public Library System</title><form action="/Search/Results"></form><a href="/MyAccount/Home">Account</a><a href="https://marionkids.aspendiscovery.org/">Kids catalog</a>' } }, {});
   const a = await ask("https://librarycat.marionfl.org/");
