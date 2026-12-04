@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>if (location.hostname.endsWith(".pages.dev")) location.replace("https://library.nomadovernormal.com" + location.pathname + location.search);</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>For library staff · Nomad Library</title>
+<meta name="description" content="How Nomad Library reads a library catalog, and how to slow it down or stop it.">
+<meta name="theme-color" content="#F2E7CD" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#10232B" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/icons/fav-64.png" sizes="64x64">
+<link rel="apple-touch-icon" href="/icons/apple-touch.png">
+<link rel="preload" href="/fonts/poppins-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/fonts.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="/" aria-label="Nomad Library home">
+    <img src="/icons/fav-64.png" alt="" width="32" height="32">
+    <span>Nomad Library</span>
+  </a>
+  <nav class="nav">
+    <a class="navlink" href="https://www.youtube.com/@NomadOverNormal" target="_blank" rel="noopener noreferrer">YouTube</a>
+    <a class="navlink" href="https://venmo.com/u/chrisgpresents" target="_blank" rel="noopener noreferrer">Donate</a>
+  </nav>
+</header>
+<main id="main" class="doc">
+<h1>For library staff</h1>
+<p class="updated">Last updated December 3, 2026</p>
+
+<div class="summary">
+<p><b>The short version</b></p>
+<ul>
+<li>Nomad Library is a free site where patrons browse the DVDs, Blu-rays and video games their own library owns. There are no ads and no tracking.</li>
+<li>Every title links back to your catalog. Patrons check the shelf and place holds with you.</li>
+<li>A program named <b>NomadLibrary</b> reads your public catalog to build that shelf. It never signs in and never sees patron data.</li>
+<li>You can slow it down or stop it with 2 lines in robots.txt, or by telling us.</li>
+</ul>
+</div>
+
+<h2>What you'll see in your logs</h2>
+<p>Every request carries this name: <code>NomadLibrary/1.0 (+https://library.nomadovernormal.com/for-libraries)</code>. It asks for your DVD, Blu-ray and video game listings, and it starts only after someone asks for your library on the site.</p>
+
+<h2>How gently it reads</h2>
+<ul>
+<li>It asks one catalog address at most once every 5 seconds, and half that often during your day.</li>
+<li>Libraries that share one server share one clock, so a consortium isn't asked from several addresses at once.</li>
+<li>It never asks faster than your catalog answers. A slow answer earns the same amount of quiet.</li>
+<li>Copies it already has are refreshed between midnight and 8 a.m.</li>
+<li>If your robots.txt sets a <code>Crawl-delay</code> longer than 5 seconds, it waits that long, up to 180 seconds.</li>
+<li>It stops at the first 429, or at a 403 from a catalog that had been answering. Then it leaves that whole server alone for 6 hours, and for up to 2 days if the answer stays the same.</li>
+</ul>
+
+<h2>Slow it down or stop it</h2>
+<p>Add a group for NomadLibrary to your robots.txt. It's read once a week.</p>
+<p>To make it wait 30 seconds between requests:</p>
+<pre>User-agent: NomadLibrary
+Crawl-delay: 30</pre>
+<p>To stop it:</p>
+<pre>User-agent: NomadLibrary
+Disallow: /</pre>
+<p>Many catalog systems ship a robots.txt that turns away every bot by default. NomadLibrary treats a rule that names it, or a word from you, as your library's answer.</p>
+
+<h2>Tell us</h2>
+<p>If NomadLibrary ever put load on your catalog, we want to know. Open an issue on <a href="https://github.com/Chrisgpresents/nomad-library/issues" target="_blank" rel="noopener noreferrer">GitHub</a> or reach out through the <a href="https://www.youtube.com/@NomadOverNormal/about" target="_blank" rel="noopener noreferrer">Nomad Over Normal YouTube channel</a>. A person reads every message. We can slow it down, move it to other hours, stop it, or take your library's shelf off the site.</p>
+
+<h2>What the copy is for</h2>
+<p>The copy is a shelf for your patrons to browse. We don't sell it and we don't train AI on it. The code that reads your catalog is public on <a href="https://github.com/Chrisgpresents/nomad-library-data" target="_blank" rel="noopener noreferrer">GitHub</a>.</p>
+</main>
+<footer class="foot">
+  <p class="credit"><a href="https://www.youtube.com/@NomadOverNormal" target="_blank" rel="noopener noreferrer">Website designed by Nomad Over Normal <svg class="yt" viewBox="0 0 28 20" aria-hidden="true"><rect width="28" height="20" rx="5" fill="#FF0000"/><path d="M11.2 5.8v8.4L18.4 10z" fill="#fff"/></svg></a></p>
+  <p class="legal"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/accessibility">Accessibility</a><a href="/for-libraries">For libraries</a><a href="https://venmo.com/u/chrisgpresents" target="_blank" rel="noopener noreferrer">Tip on Venmo</a></p>
+</footer>
+</body>
+</html>
