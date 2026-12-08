@@ -147,6 +147,7 @@ export async function onRequestPost(ctx) {
       await env.DB.batch([
         env.DB.prepare("DELETE FROM creds WHERE uid = ?").bind(me),
         env.DB.prepare("DELETE FROM users WHERE id = ?").bind(me),
+        env.DB.prepare("DELETE FROM picklists WHERE uid = ?").bind(me),
       ]);
       return new Response(JSON.stringify({ ok: true }), {
         headers: { "content-type": "application/json", "set-cookie": "nl_s=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax" },

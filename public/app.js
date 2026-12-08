@@ -1323,6 +1323,7 @@ async function afterSignIn(extra) {
   await refreshMe();
   mergeIn(me.data, true);
   save();
+  if (RETURN_TO) { if (extra?.code) return showCode(extra.code, true); flushSave(); return goBack(); }
   if (extra?.code) return showCode(extra.code, true);
   if (!me.data?.lib) return libraryStep();
   homeScreenOffer(() => {
@@ -1395,8 +1396,9 @@ function openAccount() {
       </div>
       <p class="small-print" style="margin-top:14px">${me.passkeys} passkey${me.passkeys === 1 ? "" : "s"} on this account.</p>`);
   } else {
-    acctView(`<h2>Save your shelf</h2>
-      <p>A free account keeps your library, favorites and watchlist on every device. No email and no password: you sign in with your face, fingerprint or device PIN.</p>
+    acctView(`${RETURN_TO ? `<h2>Sign in to Nomad Over Normal</h2>
+      <p>One free account for the Nomad Library and ${esc(new URL(RETURN_TO).hostname.replace(/^www\./, ""))}. No email and no password: you sign in with your face, fingerprint or device PIN.</p>` : `<h2>Save your shelf</h2>
+      <p>A free account keeps your library, favorites and watchlist on every device. No email and no password: you sign in with your face, fingerprint or device PIN.</p>`}
       <div class="stack">
         ${passkeysOK() ? `<button class="btn" id="mkKey">Create a free account</button>
         <button class="btn ghost" id="useKey">Sign in with a passkey</button>` : ""}
@@ -1419,7 +1421,7 @@ function showCode(code, fresh) {
     </div>`);
   $("#copyCode").onclick = () => navigator.clipboard?.writeText(code).then(() => toast("Copied"));
   $("#savedCode").onclick = () => {
-    if (fresh) return libraryStep();
+    if (fresh) { if (RETURN_TO) { flushSave(); return goBack(); } return libraryStep(); }
     $("#account").close(); boot();
   };
 }
@@ -1917,6 +1919,13 @@ function countVisit() {
 countVisit();
 
 const params = new URLSearchParams(location.search);
+// Sign in here and go back to another Nomad Over Normal site (12.8.26): /?signin&to=<https page on nomadovernormal.com>.
+// One account everywhere: those sites read the same sign-in through /api/picks, so nothing else changes here.
+const RETURN_TO = (() => {
+  try { const u = new URL(params.get("to") || ""); return u.protocol === "https:" && /(^|\.)nomadovernormal\.com$/.test(u.hostname) ? u.href : null; }
+  catch { return null; }
+})();
+function goBack() { location.href = RETURN_TO; }
 const linked = params.get("lib");
 const linkedCat = params.get("catalog");
 // library.nomadovernormal.com/?updates (the video description link) opens straight on the updates sign-up card.
@@ -1930,6 +1939,8 @@ else showHome();
 if (wantsUpdates) showUpdatesCard().querySelector("input[type=email]")?.focus();
 counts();
 refreshMe().then(() => {
+  if (RETURN_TO && params.has("signin")) { if (me.uid) return goBack(); openAccount(); }
+  if (params.has("account")) openAccount();
   if (!me.uid) return;
   const keep = linked ? { lib: S.lib, libName: S.libName, demo: S.demo } : null;
   mergeIn(me.data);

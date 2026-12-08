@@ -45,3 +45,5 @@ CREATE TABLE IF NOT EXISTS emails (id INTEGER PRIMARY KEY, email TEXT NOT NULL, 
 -- feedback people send from the Feedback button (Chris 11.1.26). Read with tools/feedback.sh. ip_day = hash of address + day, only for the daily cap.
 CREATE TABLE IF NOT EXISTS feedback (id INTEGER PRIMARY KEY, created INTEGER NOT NULL, message TEXT NOT NULL, email TEXT, lib TEXT, page TEXT, device TEXT, uid TEXT, ip_day TEXT, status TEXT NOT NULL DEFAULT 'new', note TEXT);
 CREATE INDEX IF NOT EXISTS feedback_ip_day ON feedback (ip_day);
+-- films saved on the film-picks site (12.8.26): one row per account, items = [{ l: label, f: film slug, t: saved at }]
+CREATE TABLE IF NOT EXISTS picklists (uid TEXT PRIMARY KEY, items TEXT NOT NULL DEFAULT '[]', updated INTEGER NOT NULL);
