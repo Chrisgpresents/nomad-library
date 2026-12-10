@@ -1185,6 +1185,38 @@ async function showGuestWatch() {
     ? `<ul class="wl-list">${rest.map(x => `<li><a href="${esc(searchLink(cat, x.t))}" target="_blank" rel="noopener noreferrer">${esc(x.t)}${x.y ? ` (${x.y})` : ""}</a></li>`).join("")}</ul>` : "";
 }
 
+// Films saved on Closet Picks (nomadovernormal.com/closet-picks, same account, /api/picks) join the watchlist, so
+// they are checked against your library like any other watchlist title (12.9.26). They carry src "closet" and are
+// replaced by whatever is saved there now; titles from an imported IMDb or Letterboxd file are never touched.
+const PICKS_INDEX = { criterion: "https://nomadovernormal.com/closet-picks/index.json", arrow: "https://nomadovernormal.com/closet-picks/arrow/index.json" };
+let picksBusy = false;
+async function syncPicks() {
+  if (!me.uid || picksBusy) return;
+  picksBusy = true;
+  try {
+    const saved = (await api("/api/picks"))?.items || [];
+    const had = (S.watch?.items || []).filter(i => i.src === "closet");
+    if (!saved.length && !had.length) return;
+    const labels = [...new Set(saved.map(x => x.l))].filter(l => PICKS_INDEX[l]), idx = {};
+    await Promise.all(labels.map(async l => {
+      const rows = await (await fetch(PICKS_INDEX[l], { signal: AbortSignal.timeout(15000) })).json();
+      idx[l] = new Map(rows.filter(x => x.k === "f").map(x => [x.f, x]));
+    }));                                              // a list that doesn't load throws: nothing changes this time
+    const fresh = saved.map(x => { const f = idx[x.l]?.get(x.f); return f && { t: f.t, y: f.y || null, ...(f.imdb ? { imdb: f.imdb } : {}), src: "closet", pk: x.l + "/" + x.f }; }).filter(Boolean);
+    const sig = a => a.map(i => i.pk + (i.imdb || "")).sort().join(",");
+    if (sig(fresh) === sig(had)) return;
+    const key = i => norm(i.t) + "|" + (i.y || "");
+    const own = (S.watch?.items || []).filter(i => i.src !== "closet"), seen = new Set(own.map(key));
+    const items = [...fresh.filter(i => !seen.has(key(i)) && seen.add(key(i))), ...own];
+    const base = S.watch?.base ?? (own.length ? S.watch.source : "");
+    S.watch = items.length ? { ...(S.watch || { imported: Date.now() }), base, source: !fresh.length ? base : base ? base + " and Closet Picks" : "Closet Picks", items, matches: {}, mv: 2 } : null;
+    save(); counts();
+    if (!$("#watch").hidden) showWatch();
+    else if (S.watch && S.lib && !isGuest() && !isMine() && $("#pick").hidden) matchWatchlist();
+  } catch { /* offline, or the film list didn't load: try again on the next visit */ }
+  finally { picksBusy = false; }
+}
+
 async function showWatch() {
   // matches saved before 11.21.26 came from a server lookup that had stopped working: check those again
   if (S.watch?.items?.length && S.watch.mv !== 2) { S.watch.matches = {}; S.watch.mv = 2; }
@@ -1313,6 +1345,7 @@ document.addEventListener("visibilitychange", async () => {
   await refreshMe();
   if (!me.uid) return;
   mergeIn(me.data); store.set(S);
+  syncPicks();
   if (JSON.stringify(S.faves) + JSON.stringify(S.watch?.matches || {}) === before) return;
   counts();
   if (!$("#faves").hidden) showFaves();
@@ -1329,7 +1362,7 @@ async function afterSignIn(extra) {
   homeScreenOffer(() => {
     $("#account").close();
     toast("Signed in. Your shelf is saved.");
-    boot();
+    boot(); syncPicks();
   });
 }
 
@@ -1888,7 +1921,7 @@ async function importWatchlist(f) {
   const w = readWatchlist(await f.text());
   if (!w.items.length) { $("#wlStatus").textContent = "That file doesn't look like an IMDb or Letterboxd watchlist export."; return; }
   S.watch = { ...w, imported: Date.now(), matches: {} };
-  save(); matchWatchlist();
+  save(); await matchWatchlist(); syncPicks();
 }
 $("#wlFile").onchange = () => importWatchlist($("#wlFile").files[0]);
 // Scrolling loads the next pages of a copy by itself until about 240 titles show; after that it's the button, so the
@@ -1947,4 +1980,5 @@ refreshMe().then(() => {
   if (keep?.lib) Object.assign(S, keep);   // a shared link wins for this visit
   store.set(S);
   if ($("#pick").hidden) counts(); else showHome();
+  syncPicks();
   });
