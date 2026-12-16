@@ -1,8 +1,9 @@
 // The website check (/api/library) with the network mocked: pasting any normal library website should find the catalog.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readCatalogLink, readerId, isReaderLib, readerCatalog } from "../public/catalog.js";
+import { readCatalogLink, readerId, isReaderLib, readerCatalog, searchLink } from "../public/catalog.js";
 import { onRequestGet as library } from "../functions/api/library.js";
+import { onRequestPost as want } from "../functions/api/want.js";
 import { onRequestPost as request } from "../functions/api/request.js";
 import { onRequestPost as notify } from "../functions/api/notify.js";
 import { onRequestGet as unsubscribe } from "../functions/api/unsubscribe.js";
@@ -86,6 +87,34 @@ await test("Corvina WebPac and the Monguz portal (Szabó Ervin Library, Budapest
   internet({ "https://fszek.hu": { html: '<title>Home | Fővárosi Szabó Ervin Könyvtár</title><a href="https://fszekonline.fszek.hu/search/-/search/clearform">Katalógus</a>' } }, {});
   const h = await ask("fszek.hu");
   assert.equal(h.body.vendor, "monguz"); assert.match(h.body.catalog.find, /term=\{q\}/);
+});
+await test("Axiell Arena: Bedfordshire links open the DVD search and never keep the visitor's session", async () => {
+  const home = "https://beds-arena.culturalservices.net", url = home + "/web/arena/search";
+  internet({ "https://example.org": { html: '<a href="' + url + '">Catalogue</a>' } }, {});
+  const id = "axiell.beds-arena.culturalservices.net";
+  for (const input of [home, url, "https://example.org", home + "/web/arena/results;jsessionid=abc?p_auth=secret#old"]) {
+    const { body } = await ask(input);
+    assert.equal(body.vendor, "axiell"); assert.equal(body.name, "Bedfordshire Libraries");
+    assert.equal(body.catalog.url, url); assert.equal(readerId(body.catalog), id);
+  }
+  let stored;
+  const db = { prepare: () => ({ bind: (...args) => ({ first: async () => null, run: async () => { stored = args; } }), first: async () => ({ n: 0 }) }) };
+  const body = JSON.stringify({ lib: id, url: url + ";jsessionid=old?p_auth=private" });
+  const res = await want({ request: new Request("https://x/api/want", { method: "POST", body }), env: { DB: db } });
+  assert.equal(res.status, 200); assert.equal(stored[3], url);
+  const link = new URL(searchLink(readerCatalog(id), "Harry Potter & the Order [DVD]"));
+  assert.equal(link.origin + link.pathname, url);
+  assert.equal(link.searchParams.get("p_r_p_arena_urn:arena_facet_queries"), "mediaClass_facet=dvd");
+  assert.equal(link.searchParams.get("p_r_p_arena_urn:arena_search_query"), "Harry Potter & the Order");
+  assert.equal(link.searchParams.get("p_r_p_arena_urn:arena_search_type"), "solr");
+  assert.equal(readCatalogLink("https://example.org/web/events/search").system, "");
+  const a = await import("../../nomad-library-data/readers/axiell.mjs").catch(() => null);
+  for (const input of [url, "https://lib.example.org/catalog/web/arena/results", "https://lib.example.org/web/town/search?p_p_id=searchResult_WAR_arenaportlet"]) {
+    const cat = readCatalogLink(input), key = readerId(cat);
+    assert.ok(isReaderLib(key));
+    assert.equal(readerCatalog(key, cat.url).url, cat.url);
+    if (a) assert.equal(a.libFromUrl(cat.url).id, key);
+  }
 });
 await test("a Corvina catalog gets a copy id the copier's reader agrees with (nomad-library-data/readers/corvina.mjs libFromUrl)", () => {
   const id = u => readerId(readCatalogLink(u));

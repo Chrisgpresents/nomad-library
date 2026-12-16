@@ -1606,7 +1606,7 @@ function guestIntro() {
   const who = S.libName || "Your library", at = libLabel();
   $("#guestIntroBody").innerHTML = `<div class="in acct-body"><button class="x" data-close aria-label="Close">×</button>
     ${cat && copyIdOf(cat) && !S.guest?.noCopy ? `<h2>We're copying ${esc(S.libName ? S.libName + "'s" : "your library's")} shelves now</h2>
-      <p>It's usually ready within the hour, and this page switches to your library's own movies by itself.</p>
+      <p>${cat.system === "axiell" ? "This can take a day or more." : "It's usually ready within the hour."} This page switches to your library's own movies by itself.</p>
       <p>Until then, here are popular movies from libraries across the country. Tap any movie, then <b>Check at ${esc(at)}</b> to search your library for it.</p>`
     : cat ? `<h2>We can't read ${esc(S.libName ? S.libName + "'s" : "your library's")} catalog yet</h2>
       <p>It runs on a catalog system we haven't learned to read yet. Until we can, here are popular movies from libraries across the country.</p>

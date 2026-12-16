@@ -690,6 +690,33 @@ scenario("a library we cannot read yet: browse the nationwide shelf and check ti
   ok(page.errors.length === 0, `no page errors ${page.errors.slice(0, 1)}`);
 });
 
+scenario("Axiell Arena: a Bedfordshire paste requests a copy, then opens DVDs and links to the record", async b => {
+  const id = "axiell.beds-arena.culturalservices.net", base = "https://beds-arena.culturalservices.net/web/arena";
+  const W = world(), { page } = await newPage(b, W);
+  await page.goto(`https://${HOST}/`, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector("#pickInput", { visible: true });
+  await page.type("#pickInput", base + "/search");
+  await page.evaluate(() => document.querySelector("#pickForm").requestSubmit());
+  await page.waitForSelector("#guestIntro[open]");
+  ok(/a day or more/.test(await page.$eval("#guestIntro", e => e.textContent)), "no promise of a one-hour copy");
+  await waitCards(page, 12);
+  ok(W.wants.filter(w => w === id).length === 1, "one Bedfordshire copy request");
+  const rec = base + "/results?p_p_id=crDetailWicket_WAR_arenaportlet&p_p_lifecycle=1&p_p_state=normal&p_r_p_arena_urn%3Aarena_search_item_id={id}";
+  const rows = [["BX00118847", "Knives out", "", "d", 2020, "https://example.org/cover.jpg", 1, 0, "crime", 0, "", 7.9, 500000, "tt8946378", 2019]];
+  W.snap[id] = { body: zlib.gzipSync(JSON.stringify({ ver: Date.now(), finished: Date.now(), total: rows.length, sc: "", sys: "axiell", rec, rows })) };
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await openSaved(page).catch(() => {});
+  const card = '.card[data-id="BX00118847"]';
+  await page.waitForSelector(card);
+  ok(/On the shelf/.test(await page.$eval(card, e => e.textContent)), "DVD shows shelf status");
+  await page.click(card + " .cover");
+  await page.waitForSelector("#detailBody a.btn");
+  const links = await page.$$eval("#detailBody a", as => as.map(a => [a.href, a.rel]));
+  ok(links.some(([url, rel]) => url === rec.replace("{id}", "BX00118847") && rel.includes("noreferrer")), "opens the public record");
+  ok(links.some(([url]) => url.includes("tt8946378")), "the matched film links to IMDb");
+  ok(!W.searchReqs.length && !W.availReqs.length && !page.errors.length, "no BiblioCommons calls or page errors");
+});
+
 scenario("a Vega catalog: not copied yet = popular shelf + one copy request, then its own shelf when the copy lands", async b => {
   const ID = "vega.sdpl.na5.iiivega.com";
   const rows = makeRows("v", 60).map((r, i) => { r[0] = `fg-${i}-uuid`; return r; });
