@@ -274,6 +274,8 @@ scenario("shelf status says how old it is when the live check can't answer", asy
 scenario("genres combine: picked genres widen, Foreign and TV narrow, with the year range; chips remove one at a time", async b => {
   const real = realRows("chipublib");
   const rows = real ? real.rows : makeRows("chipublib", 6000);
+  // Chicago's Polaris copy has no Foreign tag. Keep a known overlap in this filter test.
+  rows.push(["foreign-horror", "Test foreign horror", "", "d", 1977, "", 1, 0, "horror,foreign", 0, "", 0, 0, "", 0]);
   const W = world({ snap: { chipublib: { body: snapBody(rows) } } });
   const { page } = await newPage(b, W);
   await page.goto(`https://${HOST}/`, { waitUntil: "domcontentloaded" });
