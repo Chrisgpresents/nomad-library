@@ -8,6 +8,7 @@ const SYSTEMS = [
   // [code, test on the whole address]
   ["bibliocommons", /\.bibliocommons\.com/i],
   ["bklyn", /^https?:\/\/(discover|www)\.bklynlibrary\.org|^https?:\/\/bklynlibrary\.org/i],   // Brooklyn Public Library's own catalog
+  ["axiell", /^https?:\/\/(?:beds-arena\.culturalservices\.net|hagen\.arena\.axiell\.de|(?:www\.)?stadtbibliothek\.freiburg\.de)(?:\/|$)|\/web\/arena(?:[/?#;]|$)|_WAR_arenaportlet\b/i],
   ["enterprise", /\.sirsi\.net|\/client\/[a-z]{2}_[A-Z]{2}\b/i],   // before Aspen: Aspen's "/search/results" test matches Enterprise links too
   ["aspen", /aspendiscovery\.org|[?&]browseCategory=|\/(Search\/Results|GroupedWork|Union\/Search|MyAccount\/Home)\b/i],
   ["vega", /iiivega\.com/i],
@@ -16,7 +17,6 @@ const SYSTEMS = [
   ["evergreen", /\/eg2?\/opac|\/eg2\/|\.evergreen\./i],
   ["koha", /\/cgi-bin\/koha|koha/i],
   ["corvina", /corvinaweb/i],   // before Sierra: "/WebPac/CorvinaWeb" would read as Sierra's WebPAC
-  ["axiell", /^https?:\/\/(?:beds-arena\.culturalservices\.net|hagen\.arena\.axiell\.de|(?:www\.)?stadtbibliothek\.freiburg\.de)(?:\/|$)|\/web\/arena(?:[/?#;]|$)|_WAR_arenaportlet\b/i],
   ["monguz", /akfweb|\/(search|results)\/-\/(search|results)\b/i],   // Monguz's Liferay portal (fszekonline.fszek.hu); same backend as Corvina
   ["sierra", /\/search~S\d+|\/search\/[a-zX](\?|$)|\/record=b\d+|\/patroninfo|\/screens\/|webpac/i],
   ["carl", /ls2pac\.|carlconnect|carl\.org|[a-z0-9-]+\.tlcdelivers\.com|[?#&]section=(search|home)/i],
@@ -87,8 +87,10 @@ export function readCatalogLink(input, knownSystem = "") {
     }
     case "axiell": {
       // Arena search and record links can carry a visitor's Wicket session. Keep only the portal path.
-      const german = /^(?:hagen\.arena\.axiell\.de|(?:www\.)?stadtbibliothek\.freiburg\.de)$/.test(u.hostname) || /^\/suche(?:[;/]|$)/.test(p);
-      const url = o + (german ? "/suche" : arenaRoot(p) + "/search");
+      if (u.username || u.password) return null;
+      const host = u.hostname === "stadtbibliothek.freiburg.de" ? "www." + u.hostname : u.hostname;
+      const german = /^(?:hagen\.arena\.axiell\.de|www\.stadtbibliothek\.freiburg\.de)$/.test(host) || /^\/suche(?:[;/]|$)/.test(p);
+      const url = "https://" + host + (german ? "/suche" : arenaRoot(p) + "/search");
       find = url + "?p_p_id=searchResult_WAR_arenaportlet&p_p_lifecycle=1&p_p_state=normal" +
         "&p_r_p_arena_urn%3Aarena_facet_queries=mediaClass_facet%3Ddvd&p_r_p_arena_urn%3Aarena_search_query={q}&p_r_p_arena_urn%3Aarena_search_type=solr";
       return { url, host: u.hostname.replace(/^www\./, ""), system, find };

@@ -94,7 +94,7 @@ function pick(c, { disc, tv, year }) {
   const r = c[0];
   return { imdb: r[0], r: r[1], v: r[2], fy: r[3] || null };
 }
-const EDITION = /edition|widescreen|full ?screen|collector|anniversary|season|series|volume|vol\.|director|cut|remaster|restored|special|deluxe|criterion|blu-?ray|dvd|4k|uhd|motion picture|film|movie/i;
+const EDITION = /edition|widescreen|full ?screen|collector|anniversary|season|staffel\s+\d|series|volume|vol\.|director|cut|remaster|restored|special|deluxe|criterion|blu-?ray|dvd|4k|uhd|motion picture|film|movie/i;
 async function rate(rows) {
   await Promise.all(rows.map(async row => {
     if (row.imdb !== undefined) return;
@@ -1700,6 +1700,9 @@ async function chooseLibrary(q, demo = false) {
   $("#pickErr").textContent = "";
   const looking = setTimeout(() => { $("#pickErr").textContent = "Opening…"; }, 300);
   try {
+    // Keep Wicket sessions and personal searches out of the resolver URL. The portlet names Arena on custom hosts.
+    const cat = readCatalogLink(q);
+    if (cat?.system === "axiell") q = cat.url + "?p_p_id=searchResult_WAR_arenaportlet";
     const info = await api("/api/library?q=" + encodeURIComponent(q));
     clearTimeout(looking); $("#pickErr").textContent = "";
     S.lib = info.slug; S.libName = info.name; S.demo = demo; S.shelf = "all"; S.sort = ""; clearFilter("all"); S.fmt = "all";
