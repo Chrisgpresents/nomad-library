@@ -16,7 +16,7 @@ const SYSTEMS = [
   ["evergreen", /\/eg2?\/opac|\/eg2\/|\.evergreen\./i],
   ["koha", /\/cgi-bin\/koha|koha/i],
   ["corvina", /corvinaweb/i],   // before Sierra: "/WebPac/CorvinaWeb" would read as Sierra's WebPAC
-  ["axiell", /^https?:\/\/beds-arena\.culturalservices\.net(?:\/|$)|\/web\/arena(?:[/?#;]|$)|_WAR_arenaportlet\b/i],
+  ["axiell", /^https?:\/\/(?:beds-arena\.culturalservices\.net|hagen\.arena\.axiell\.de|(?:www\.)?stadtbibliothek\.freiburg\.de)(?:\/|$)|\/web\/arena(?:[/?#;]|$)|_WAR_arenaportlet\b/i],
   ["monguz", /akfweb|\/(search|results)\/-\/(search|results)\b/i],   // Monguz's Liferay portal (fszekonline.fszek.hu); same backend as Corvina
   ["sierra", /\/search~S\d+|\/search\/[a-zX](\?|$)|\/record=b\d+|\/patroninfo|\/screens\/|webpac/i],
   ["carl", /ls2pac\.|carlconnect|carl\.org|[a-z0-9-]+\.tlcdelivers\.com|[?#&]section=(search|home)/i],
@@ -87,7 +87,8 @@ export function readCatalogLink(input, knownSystem = "") {
     }
     case "axiell": {
       // Arena search and record links can carry a visitor's Wicket session. Keep only the portal path.
-      const url = o + arenaRoot(p) + "/search";
+      const german = /^(?:hagen\.arena\.axiell\.de|(?:www\.)?stadtbibliothek\.freiburg\.de)$/.test(u.hostname) || /^\/suche(?:[;/]|$)/.test(p);
+      const url = o + (german ? "/suche" : arenaRoot(p) + "/search");
       find = url + "?p_p_id=searchResult_WAR_arenaportlet&p_p_lifecycle=1&p_p_state=normal" +
         "&p_r_p_arena_urn%3Aarena_facet_queries=mediaClass_facet%3Ddvd&p_r_p_arena_urn%3Aarena_search_query={q}&p_r_p_arena_urn%3Aarena_search_type=solr";
       return { url, host: u.hostname.replace(/^www\./, ""), system, find };
@@ -109,6 +110,8 @@ export function readCatalogLink(input, knownSystem = "") {
 // Only hosted catalogs carry the library's own name in the address, so anything else stays unnamed.
 export function nameFromHost(host) {
   if (host === "beds-arena.culturalservices.net") return "Bedfordshire Libraries";
+  if (host === "hagen.arena.axiell.de") return "Stadtbücherei Hagen";
+  if (host === "stadtbibliothek.freiburg.de") return "Stadtbibliothek Freiburg";
   const parts = String(host || "").toLowerCase().split(".");
   if (parts.length < 3 || !/aspendiscovery\.org$|bibliocommons\.com$/.test(host)) return "";
   const w = parts[0];
