@@ -695,7 +695,7 @@ for (const [host, path, item] of [
   ["hagen.arena.axiell.de", "/suche", "12345678-abcd-4abc-8def-123456789abc"],
   ["www.stadtbibliothek.freiburg.de", "/suche", "99999999-abcd-4abc-8def-123456789abc"],
 ]) scenario("Axiell Arena: paste " + host + ", request a copy, then open DVDs and the record", async b => {
-  const id = "axiell." + host, url = "https://" + host + path;
+  const id = "axiell." + host, url = "https://" + host + path, de = path === "/suche";
   const W = world(), { page } = await newPage(b, W);
   await page.goto(`https://${HOST}/`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector("#pickInput", { visible: true });
@@ -704,19 +704,22 @@ for (const [host, path, item] of [
   await page.type("#pickInput", url + ";jsessionid=old?p_auth=secret&query=private");
   await page.evaluate(() => document.querySelector("#pickForm").requestSubmit());
   await page.waitForSelector("#guestIntro[open]");
-  ok(/a day or more/.test(await page.$eval("#guestIntro", e => e.textContent)), "no promise of a one-hour copy");
+  const intro = await page.$eval("#guestIntro", e => e.textContent);
+  ok(de ? /mehrere Tage/.test(intro) && /Filme anzeigen/.test(intro) : /a day or more/.test(intro), "copy time in the catalog's language");
   await waitCards(page, 12);
   ok(W.wants.filter(w => w === id).length === 1, "one copy request");
   ok(!sent.some(s => /jsessionid|p_auth|secret|private/.test(s)), "no session or personal query sent to Nomad");
   await page.click("#grid .card .cover");
   await page.waitForSelector("#detailBody a.btn");
-  const search = await page.$$eval("#detailBody a", as => as.find(a => a.textContent.includes("Check at"))?.href);
-  ok(search?.startsWith(url + "?") && new URL(search).searchParams.get("p_r_p_arena_urn:arena_facet_queries") === "mediaClass_facet=dvd", "Check at searches DVDs while waiting");
+  const [search, label] = await page.$eval("#detailBody a.btn", a => [a.href, a.textContent]);
+  ok(de ? label === "Im Katalog suchen" : label.startsWith("Check at"), "catalog search button");
+  ok(search.startsWith(url + "?") && new URL(search).searchParams.get("p_r_p_arena_urn:arena_facet_queries") === "mediaClass_facet=dvd", "Check at searches DVDs while waiting");
   await page.evaluate(() => document.querySelector("#detail").close());
+  await page.waitForFunction(() => history.state?.nl === "shelf");   // the dialog closes by going Back
   const rec = url.replace(/(search|suche)$/, "results") + "?p_p_id=crDetailWicket_WAR_arenaportlet&p_p_lifecycle=1&p_p_state=normal&p_r_p_arena_urn%3Aarena_search_item_id={id}";
   const rows = [
     [item, "Knives out", "", "d", 2020, "https://example.org/cover.jpg", 1, 0, "crime", 0, "", 7.9, 500000, "tt8946378", 2019],
-    ["out", "Die Odyssee", "", "d", 2026, "", 0, 1, "", 0, "", 0, 0, "", 0],
+    ["out", "Babylon Berlin", de ? "Staffel 5" : "Season 5", "d", 2026, "", 0, 1, "drama", 1, "", 8.4, 34039, "tt4378376", 2017],
   ];
   const first = new Date(2026, 0, 7, 12).getTime();
   W.snap[id] = { body: zlib.gzipSync(JSON.stringify({ ver: Date.now(), finished: Date.now(), total: rows.length, sc: "", sys: "axiell", rec, rows,
@@ -726,15 +729,21 @@ for (const [host, path, item] of [
   await page.waitForSelector(card + ", #resume:not([hidden])");
   if (await page.$("#resume:not([hidden])")) await openSaved(page);
   await page.waitForSelector(card);
-  ok(/On the shelf/.test(await page.$eval(card, e => e.textContent)), "available DVD");
-  ok(/All out.*1 hold/.test(await page.$eval('.card[data-id="out"]', e => e.textContent)), "unavailable DVD with a reservation");
+  ok((await page.$eval(card + " .avail", e => e.textContent)) === (de ? "Verfügbar" : "On the shelf"), "available DVD");
+  const out = await page.$eval('.card[data-id="out"]', e => e.textContent);
+  ok(de ? /Nicht verfügbar.*1 Vormerkung/.test(out) : /All out.*1 hold/.test(out), "unavailable DVD with a reservation");
+  ok(out.includes(de ? "Staffel 5" : "Season 5"), "season keeps its original language");
   await page.click(card + " .cover");
   await page.waitForSelector("#detailBody a.btn");
   const links = await page.$$eval("#detailBody a", as => as.map(a => [a.href, a.rel]));
   ok(links.some(([url, rel]) => url === rec.replace("{id}", item) && rel.includes("noreferrer") && rel.includes("noopener")), "opens the public record");
   ok(links.some(([url]) => url.includes("tt8946378")), "the matched film links to IMDb");
-  ok(await page.$eval("#detailBody .cover img", e => e.src) === rows[0][5], "the film uses the copy's poster");
-  ok(/as of Jan 7/.test(await page.$eval("#detailBody", e => e.textContent)), "availability is dated to its batch");
+  await page.waitForSelector("#detailBody .cover .noimg");   // mock posters are one-pixel GIFs
+  ok(sent.includes(rows[0][5]) && await page.$eval("#detailBody .cover", e => e.textContent) === rows[0][1], "requests the poster and replaces a one-pixel image with its title");
+  const text = await page.$eval("#detailBody", e => e.textContent);
+  ok(de ? /Stand 7\. Jan/.test(text) : /as of Jan 7/.test(text), "availability is dated to its batch");
+  ok(text.includes(de ? "Im Katalog öffnen" : "Place a hold"), "catalog record button");
+  ok(de ? text.includes("Film 2019 · DVD 2020 · ★ 7,9") : text.includes("2019 film, 2020 disc · DVD · ★ 7.9"), "film year, disc year and rating");
   ok(!W.searchReqs.length && !W.availReqs.length && !page.errors.length, "no BiblioCommons calls or page errors");
 });
 
