@@ -106,7 +106,16 @@ select { padding: 8px 10px; border: 1.5px solid var(--rule); border-radius: var(
 .card { background: none; border: 0; padding: 0; text-align: left; display: flex; flex-direction: column; gap: 6px; position: relative; }
 .cover { aspect-ratio: 2/3; width: 100%; border-radius: var(--r); background: var(--card); border: 1px solid var(--rule); overflow: hidden; position: relative; box-shadow: var(--shadow); }
 .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.cover .noimg { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; text-align: center; font: 600 14px/1.3 var(--sans); }
+.cover img { position: absolute; inset: 0; opacity: 0; transition: opacity .25s; }
+.cover.got img { opacity: 1; }
+.cover .noimg { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 6px; padding: 40px 14px 14px;
+  margin: 7px; border: 1px solid var(--rule); border-radius: 2px; text-align: left; }
+.cover .noimg b { font: 600 15px/1.25 var(--sans); letter-spacing: -.01em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.cover .noimg small { font: 500 12px/1.3 var(--sans); color: var(--ink-2); }
+.cover .noimg i { font: 400 12px/1.3 var(--mono); font-style: normal; color: var(--ink-2); margin-top: auto; }
+.cover.ld:not(.got):not(.none) .noimg { visibility: hidden; }
+.cover.ld:not(.got):not(.none) { animation: coverwait 1.4s ease-in-out infinite alternate; }
+@keyframes coverwait { from { background: var(--card); } to { background: color-mix(in srgb, var(--rule) 55%, var(--card)); } }
 .badge { position: absolute; left: 6px; top: 6px; background: var(--ink); color: var(--paper); font: 500 12px/1 var(--mono); padding: 4px 6px; border-radius: 4px; }
 .badge b { color: var(--star); }
 .heart { position: absolute; right: 6px; top: 6px; width: 30px; height: 30px; border-radius: var(--r); border: 0; background: color-mix(in srgb, var(--paper) 85%, transparent); display: grid; place-items: center; font-size: 15px; line-height: 1; }

@@ -191,18 +191,27 @@ function tvSub(s) {
   const rest = (s.slice(0, m.index) + " " + s.slice(m.index + m[0].length)).replace(/\s*[.,:;]\s*$/, "").replace(/^[\s.,:;-]+/, "").replace(/\s+/g, " ").trim();
   return m[0].charAt(0).toUpperCase() + m[0].slice(1) + (rest ? " · " + rest : "");
 }
+// Catalog titles often carry the record's format tags ("Hotel (DVD) [WS]"). Shown without them; search still uses r.title.
+const FMT_TAG = /\s*[\[(]\s*(?:(?:dvd(?:-video)?|blu-?ray|bd|ws|fs|wide ?screen|full ?screen|video ?recording|4k(?: ultra hd)?|uhd|ultra hd|combo(?: pack)?|\+|\/|&|,|-|\s)+)[\])]/gi;
+const showTitle = t => String(t || "").replace(FMT_TAG, "").replace(/[\s.:;,/=-]+$/, "").trim() || String(t || "");
+// The cover box: a tidy title card underneath, the picture on top once it arrives. While it loads the box pulses
+// softly; if the library has no picture (or Syndetics sends its tiny "no image" GIF) the title card stays.
+function coverHTML(r, lazy) {
+  const meta = r.f === "g" ? (r.plat || r.disc || "") : [isGuest() ? "" : r.fmts || r.fmt, filmYear(r)].filter(Boolean).join(" · ");
+  const card = `<span class="noimg"><b>${esc(showTitle(r.title))}</b>${r.tv && r.sub ? `<small>${esc(tvSub(r.sub))}</small>` : ""}${meta ? `<i>${esc(meta)}</i>` : ""}</span>`;
+  if (!r.img) return card;
+  return card + `<img${lazy ? ' loading="lazy"' : ""} src="${esc(r.img)}" alt="" onload="if(this.naturalWidth<20)this.onerror();else this.parentNode.classList.add('got')" onerror="this.parentNode.classList.add('none');this.remove()">`;
+}
 function cardHTML(r) {
   const rating = badgeHTML(r);
-  const cover = r.img
-    ? `<img loading="lazy" src="${esc(r.img)}" alt="" onload="if(this.naturalWidth<20)this.onerror()" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'noimg',textContent:${esc(JSON.stringify(r.title))}}))">`
-    : `<span class="noimg">${esc(r.title)}</span>`;
+  const cover = coverHTML(r, true);
   const where = isMine() && r.avail ? [...new Set((r.eds || [r]).filter(e => e.avail).map(e => e.lib))] : [];
   const av = noAvail() ? "" : r.avail ? `<span class="avail in">On the shelf${where.length > 1 ? ` at ${where.length} libraries` : where.length ? ` at ${esc(shortName(libNameOf(where[0])))}` : ""}</span>`
     : `<span class="avail out">All out${r.holds ? ` · ${r.holds} hold${r.holds > 1 ? "s" : ""}` : ""}</span>`;
   return `<div class="card" data-id="${esc(r.id)}">
-    <button class="cover" data-open="${esc(r.id)}" aria-label="${esc(r.title)}">${cover}${rating}</button>
+    <button class="cover${r.img ? " ld" : ""}" data-open="${esc(r.id)}" aria-label="${esc(showTitle(r.title))}">${cover}${rating}</button>
     <button class="heart" data-fav="${esc(r.id)}" aria-pressed="${isFav(r)}" aria-label="Favorite">${isFav(r) ? "♥" : "♡"}</button>
-    <div class="ttl">${esc(r.title)}${r.tv && r.sub ? `<span class="tsub">${esc(tvSub(r.sub))}</span>` : ""}</div>
+    <div class="ttl">${esc(showTitle(r.title))}${r.tv && r.sub ? `<span class="tsub">${esc(tvSub(r.sub))}</span>` : ""}</div>
     <div class="meta">${r.f === "g" ? esc(r.plat || r.disc || "") : esc(filmYear(r))}${isGuest() ? "" : ` · ${esc(r.fmts || r.fmt)}`}</div>
     ${av}
   </div>`;
@@ -247,9 +256,9 @@ function openDetail(r) {
   $("#detailBody").innerHTML = `<div class="in">
     <button class="x" data-close aria-label="Close">×</button>
     <div class="d">
-      <div class="cover">${r.img ? `<img src="${esc(r.img)}" alt="">` : `<span class="noimg">${esc(r.title)}</span>`}</div>
+      <div class="cover${r.img ? " ld" : ""}">${coverHTML(r)}</div>
       <div>
-        <h2>${esc(r.title)}</h2>
+        <h2>${esc(showTitle(r.title))}</h2>
         ${r.sub ? `<p class="sub">${esc(r.sub)}</p>` : ""}
         <div class="facts">${r.f === "g" ? esc(r.plat || "") || yearNote : yearNote}${fmtLabel ? ` · ${esc(fmtLabel)}` : ""}${r.r ? ` · <b>★ ${r.r.toFixed(1)}</b> from ${Number(r.v).toLocaleString()} votes` : ""}${noAvail() ? "" : `<br><span id="liveAv">${av}</span>`}</div>
         <p id="detailSynopsis">${r.desc ? esc(r.desc) : isGuest() ? (r.imdb ? `<a href="https://www.imdb.com/title/${esc(r.imdb)}/" target="_blank" rel="noopener noreferrer">Read the synopsis on IMDb</a>` : "") : `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Read the synopsis at your library</a>`}</p>
