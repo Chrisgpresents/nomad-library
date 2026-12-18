@@ -196,11 +196,14 @@ const FMT_TAG = /\s*[\[(]\s*(?:(?:dvd(?:-video)?|blu-?ray|bd|ws|fs|wide ?screen|
 const showTitle = t => String(t || "").replace(FMT_TAG, "").replace(/[\s.:;,/=-]+$/, "").trim() || String(t || "");
 // The cover box: a tidy title card underneath, the picture on top once it arrives. While it loads the box pulses
 // softly; if the library has no picture (or Syndetics sends its tiny "no image" GIF) the title card stays.
+// Stand-in pictures some catalogs send instead of "no cover" (shown as if they were the cover): Evergreen's jacket
+// service answers a 180x280 placeholder (NC Cardinal's red bird) with a 404 that browsers still draw.
+window.isStandIn = i => /\/opac\/extras\/ac\/jacket\//.test(i.src) && i.naturalWidth === 180 && i.naturalHeight === 280;
 function coverHTML(r, lazy) {
   const meta = r.f === "g" ? (r.plat || r.disc || "") : [isGuest() ? "" : r.fmts || r.fmt, filmYear(r)].filter(Boolean).join(" · ");
   const card = `<span class="noimg"><b>${esc(showTitle(r.title))}</b>${r.tv && r.sub ? `<small>${esc(tvSub(r.sub))}</small>` : ""}${meta ? `<i>${esc(meta)}</i>` : ""}</span>`;
   if (!r.img) return card;
-  return card + `<img${lazy ? ' loading="lazy"' : ""} src="${esc(r.img)}" alt="" onload="if(this.naturalWidth<20)this.onerror();else this.parentNode.classList.add('got')" onerror="this.parentNode.classList.add('none');this.remove()">`;
+  return card + `<img${lazy ? ' loading="lazy"' : ""} src="${esc(r.img)}" alt="" onload="if(this.naturalWidth<20||isStandIn(this))this.onerror();else this.parentNode.classList.add('got')" onerror="this.parentNode.classList.add('none');this.remove()">`;
 }
 function cardHTML(r) {
   const rating = badgeHTML(r);
@@ -551,9 +554,12 @@ let SNAP = null, snapList = [], snapShown = 0, liveQ = false;
 
 // Row layout from the crawler:
 // [id, title, sub, fmt, discYear, cover, onShelf, holds, genres, tv, platform, rating, votes, imdb, filmYear]
+// A 12-digit number in the isbn slot is a disc's UPC (some catalogs file it there): Syndetics answers a blank for it as
+// isbn and the real cover as upc.
 const coverUrl = (c, sc) => {
   if (!c || c[0] !== "~") return c || null;
-  const [, isbn, upc, oclc] = c.split("~");
+  let [, isbn, upc, oclc] = c.split("~");
+  if (isbn && !/^(\d{9}[\dX]|\d{13})$/i.test(isbn)) { upc ||= isbn; isbn = ""; }
   return `https://secure.syndetics.com/index.aspx?isbn=${isbn}/MC.GIF&client=${encodeURIComponent(sc)}&type=xw12&oclc=${oclc}&upc=${upc}`;
 };
 // Polaris opens a record only with pos=1 in the link ("title.aspx?cn=N" lands on the catalog's search page). Copies
