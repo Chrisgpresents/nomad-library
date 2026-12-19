@@ -277,6 +277,8 @@ scenario("shelf status says how old it is when the live check can't answer", asy
 scenario("genres combine: picked genres widen, Foreign and TV narrow, with the year range; chips remove one at a time", async b => {
   const real = realRows("chipublib");
   const rows = real ? real.rows : makeRows("chipublib", 6000);
+  // Chicago's Polaris copy has no Foreign tag. Keep a known overlap in this filter test.
+  rows.push(["foreign-horror", "Test foreign horror", "", "d", 1977, "", 1, 0, "horror,foreign", 0, "", 0, 0, "", 0]);
   const W = world({ snap: { chipublib: { body: snapBody(rows) } } });
   const { page } = await newPage(b, W);
   await page.goto(`https://${HOST}/`, { waitUntil: "domcontentloaded" });
@@ -689,6 +691,64 @@ scenario("a library we cannot read yet: browse the nationwide shelf and check ti
   await sleep(1500);
   ok(!(await page.$("#guestIntro[open]")), "the pop-up shows once per library, not every visit");
   ok(page.errors.length === 0, `no page errors ${page.errors.slice(0, 1)}`);
+});
+
+for (const [host, path, item] of [
+  ["beds-arena.culturalservices.net", "/web/arena/search", "BX00118847"],
+  ["hagen.arena.axiell.de", "/suche", "12345678-abcd-4abc-8def-123456789abc"],
+  ["www.stadtbibliothek.freiburg.de", "/suche", "99999999-abcd-4abc-8def-123456789abc"],
+]) scenario("Axiell Arena: paste " + host + ", request a copy, then open DVDs and the record", async b => {
+  const id = "axiell." + host, url = "https://" + host + path, de = path === "/suche";
+  const W = world(), { page } = await newPage(b, W);
+  await page.goto(`https://${HOST}/`, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector("#pickInput", { visible: true });
+  const sent = [];
+  page.on("request", r => sent.push(r.url() + (r.postData() || "")));
+  await page.type("#pickInput", url + ";jsessionid=old?p_auth=secret&query=private");
+  await page.evaluate(() => document.querySelector("#pickForm").requestSubmit());
+  await page.waitForSelector("#guestIntro[open]");
+  const intro = await page.$eval("#guestIntro", e => e.textContent);
+  ok(de ? /mehrere Tage/.test(intro) && /Filme anzeigen/.test(intro) : /a day or more/.test(intro), "copy time in the catalog's language");
+  await waitCards(page, 12);
+  ok(W.wants.filter(w => w === id).length === 1, "one copy request");
+  ok(!sent.some(s => /jsessionid|p_auth|secret|private/.test(s)), "no session or personal query sent to Nomad");
+  await page.click("#grid .card .cover");
+  await page.waitForSelector("#detailBody a.btn");
+  const [search, label] = await page.$eval("#detailBody a.btn", a => [a.href, a.textContent]);
+  ok(de ? label === "Im Katalog suchen" : label.startsWith("Check at"), "catalog search button");
+  ok(search.startsWith(url + "?") && new URL(search).searchParams.get("p_r_p_arena_urn:arena_facet_queries") === "mediaClass_facet=dvd", "Check at searches DVDs while waiting");
+  await page.evaluate(() => document.querySelector("#detail").close());
+  await page.waitForFunction(() => history.state?.nl === "shelf");   // the dialog closes by going Back
+  const rec = url.replace(/(search|suche)$/, "results") + "?p_p_id=crDetailWicket_WAR_arenaportlet&p_p_lifecycle=1&p_p_state=normal&p_r_p_arena_urn%3Aarena_search_item_id={id}";
+  const rows = [
+    [item, "Knives out", "", "d", 2020, "https://example.org/cover.jpg", 1, 0, "crime", 0, "", 7.9, 500000, "tt8946378", 2019],
+    ["out", "Babylon Berlin", de ? "Staffel 5" : "Season 5", "d", 2026, "", 0, 1, "drama", 1, "", 8.4, 34039, "tt4378376", 2017],
+  ];
+  const first = new Date(2026, 0, 7, 12).getTime();
+  W.snap[id] = { body: zlib.gzipSync(JSON.stringify({ ver: Date.now(), finished: Date.now(), total: rows.length, sc: "", sys: "axiell", rec, rows,
+    full: first, adds: [[first, 1], [Date.now(), 1]] })) };
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const card = `.card[data-id="${item}"]`;
+  await page.waitForSelector(card + ", #resume:not([hidden])");
+  if (await page.$("#resume:not([hidden])")) await openSaved(page);
+  await page.waitForSelector(card);
+  ok((await page.$eval(card + " .avail", e => e.textContent)) === (de ? "Verfügbar" : "On the shelf"), "available DVD");
+  const out = await page.$eval('.card[data-id="out"]', e => e.textContent);
+  ok(de ? /Nicht verfügbar.*1 Vormerkung/.test(out) : /All out.*1 hold/.test(out), "unavailable DVD with a reservation");
+  ok(out.includes(de ? "Staffel 5" : "Season 5"), "season keeps its original language");
+  await page.click(card + " .cover");
+  await page.waitForSelector("#detailBody a.btn");
+  const links = await page.$$eval("#detailBody a", as => as.map(a => [a.href, a.rel]));
+  ok(links.some(([url, rel]) => url === rec.replace("{id}", item) && rel.includes("noreferrer") && rel.includes("noopener")), "opens the public record");
+  ok(links.some(([url]) => url.includes("tt8946378")), "the matched film links to IMDb");
+  await page.waitForSelector("#detailBody .cover .noimg");   // mock posters are one-pixel GIFs
+  ok(sent.includes(rows[0][5]) && (await page.$eval("#detailBody .cover .noimg b", e => e.textContent)) === rows[0][1], "requests the poster and replaces a one-pixel image with its title");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/arena-${host.split(".")[1]}.png` });
+  const text = await page.$eval("#detailBody", e => e.textContent);
+  ok(de ? /Stand 7\. Jan/.test(text) : /as of Jan 7/.test(text), "availability is dated to its batch");
+  ok(text.includes(de ? "Im Katalog öffnen" : "Place a hold"), "catalog record button");
+  ok(de ? text.includes("Film 2019 · DVD 2020 · ★ 7,9") : text.includes("2019 film, 2020 disc · DVD · ★ 7.9"), "film year, disc year and rating");
+  ok(!W.searchReqs.length && !W.availReqs.length && !page.errors.length, "no BiblioCommons calls or page errors " + [W.searchReqs.length, W.availReqs.length, ...page.errors].join(" | "));
 });
 
 scenario("a Vega catalog: not copied yet = popular shelf + one copy request, then its own shelf when the copy lands", async b => {

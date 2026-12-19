@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readCatalogLink, readerId, isReaderLib, readerCatalog, searchLink } from "../public/catalog.js";
 import { onRequestGet as library } from "../functions/api/library.js";
+import { onRequestPost as want } from "../functions/api/want.js";
 import { onRequestPost as request } from "../functions/api/request.js";
 import { onRequestPost as notify } from "../functions/api/notify.js";
 import { onRequestGet as unsubscribe } from "../functions/api/unsubscribe.js";
@@ -86,6 +87,44 @@ await test("Corvina WebPac and the Monguz portal (Szabó Ervin Library, Budapest
   internet({ "https://fszek.hu": { html: '<title>Home | Fővárosi Szabó Ervin Könyvtár</title><a href="https://fszekonline.fszek.hu/search/-/search/clearform">Katalógus</a>' } }, {});
   const h = await ask("fszek.hu");
   assert.equal(h.body.vendor, "monguz"); assert.match(h.body.catalog.find, /term=\{q\}/);
+});
+const arena = await import("../../nomad-library-data/readers/axiell.mjs").catch(() => null);
+for (const [host, path, name] of [
+  ["beds-arena.culturalservices.net", "/web/arena/search", "Bedfordshire Libraries"],
+  ["hagen.arena.axiell.de", "/suche", "Stadtbücherei Hagen"],
+  ["www.stadtbibliothek.freiburg.de", "/suche", "Stadtbibliothek Freiburg"],
+]) await test("Axiell Arena: " + name + " uses one DVD search and copy id, without the visitor's session", async () => {
+  const home = "https://" + host, url = home + path, id = "axiell." + host;
+  const record = url.replace(/(search|suche)$/, "results;jsessionid=abc?p_auth=secret#old");
+  internet({ "https://example.org": { html: '<a href="' + url + '">Catalogue</a>' } }, {});
+  for (const input of [home, url, record, "http://" + host.replace(/^www\./, ""), "https://example.org"]) {
+    const { body } = await ask(input);
+    assert.equal(body.vendor, "axiell"); assert.equal(body.name, name);
+    assert.equal(body.catalog.url, url); assert.equal(readerId(body.catalog), id);
+    if (arena) assert.equal(arena.libFromUrl(body.catalog.url).id, id);
+  }
+  let stored;
+  const db = { prepare: () => ({ bind: (...args) => ({ first: async () => null, run: async () => { stored = args; } }), first: async () => ({ n: 0 }) }) };
+  const save = url => want({ request: new Request("https://x/api/want", { method: "POST", body: JSON.stringify({ lib: id, url }) }), env: { DB: db } });
+  assert.equal((await save("https://wrong.example.org/web/arena/search")).status, 400);
+  assert.equal((await save(record)).status, 200);
+  assert.equal(stored[3], url);
+  const link = new URL(searchLink(readerCatalog(id), "Chéri & the Order [DVD]"));
+  assert.equal(link.origin + link.pathname, url);
+  assert.equal(link.searchParams.get("p_r_p_arena_urn:arena_facet_queries"), "mediaClass_facet=dvd");
+  assert.equal(link.searchParams.get("p_r_p_arena_urn:arena_search_query"), "Chéri & the Order");
+  assert.equal(link.searchParams.get("p_r_p_arena_urn:arena_search_type"), "solr");
+});
+await test("Arena portlets on other hosts keep their scope without claiming unrelated searches", () => {
+  assert.equal(readCatalogLink("https://example.org/web/events/search").system, "");
+  assert.equal(readCatalogLink("https://example.org/suche").system, "");
+  assert.equal(readCatalogLink("https://user:pass@library.example.org/web/arena/search"), null);
+  assert.equal(readCatalogLink("https://hagen.arena.axiell.de.example.org/").system, "");
+  for (const input of ["https://lib.example.org/catalog/web/arena/results", "https://lib.example.org/web/town/search?p_p_id=searchResult_WAR_arenaportlet"]) {
+    const cat = readCatalogLink(input);
+    assert.equal(cat.system, "axiell"); assert.ok(cat.find.includes("{q}"));
+    assert.equal(readerId(cat), "", "an Arena catalog nobody has tried gets Check at, not a promised copy");
+  }
 });
 await test("a Corvina catalog gets a copy id the copier's reader agrees with (nomad-library-data/readers/corvina.mjs libFromUrl)", () => {
   const id = u => readerId(readCatalogLink(u));

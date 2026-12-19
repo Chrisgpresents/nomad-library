@@ -96,7 +96,7 @@ function pick(c, { disc, tv, year }) {
   const r = c[0];
   return { imdb: r[0], r: r[1], v: r[2], fy: r[3] || null };
 }
-const EDITION = /edition|widescreen|full ?screen|collector|anniversary|season|series|volume|vol\.|director|cut|remaster|restored|special|deluxe|criterion|blu-?ray|dvd|4k|uhd|motion picture|film|movie/i;
+const EDITION = /edition|widescreen|full ?screen|collector|anniversary|season|staffel\s+\d|series|volume|vol\.|director|cut|remaster|restored|special|deluxe|criterion|blu-?ray|dvd|4k|uhd|motion picture|film|movie/i;
 async function rate(rows) {
   await Promise.all(rows.map(async row => {
     if (row.imdb !== undefined) return;
@@ -148,7 +148,8 @@ const favKey = r => `${r.lib || S.lib}:${r.rid || r.id}`;
 const isFav = r => !!S.faves[favKey(r)];
 const filmYear = r => r.fy || r.disc || "";
 
-const badgeHTML = r => (r.r && r.v >= 50 ? `<span class="badge"><b>★</b> ${r.r.toFixed(1)}</span>` : "");
+const score = r => germanArena() ? r.r.toFixed(1).replace(".", ",") : r.r.toFixed(1);
+const badgeHTML = r => (r.r && r.v >= 50 ? `<span class="badge"><b>★</b> ${score(r)}</span>` : "");
 // Guest mode: the visitor's library is one we cannot read yet, so they browse the nationwide shelf and check titles at their library.
 const GUEST = "shelf";
 const isGuest = () => S.lib === GUEST;
@@ -193,6 +194,11 @@ function guestCatalog() {
   return g.host ? readCatalogLink("https://" + g.host, OLD_SYSTEMS[g.vendor] || "") : null;
 }
 const libLabel = () => S.libName || "your library";
+// Limit German catalog wording to Arena in Germany, including the wait before a copy arrives.
+const germanArena = () => /^axiell\.[a-z0-9.-]+\.de(?:_|$)/.test(isGuest() ? S.guest?.reader : S.lib);
+const saveLabel = r => germanArena() ? (isFav(r) ? "♥ Gespeichert" : "♡ Speichern") : (isFav(r) ? "♥ Saved" : "♡ Save");
+const deStatus = r => (r.avail ? "Verfügbar" : "Nicht verfügbar") +
+  (r.holds ? ` · ${esc(r.holds)} ${r.holds === 1 ? "Vormerkung" : "Vormerkungen"}` : "");
 // Searches the visitor's own catalog for the title. Their browser opens it, so catalogs that block other websites still work.
 const checkUrl = r => searchLink(guestCatalog(), r.title);
 // "The Richmond way. Season 3" -> "Season 3 · The Richmond way": the season is what tells the tiles apart (#57)
@@ -254,11 +260,12 @@ function cardHTML(r) {
   const rating = badgeHTML(r);
   const cover = coverHTML(r, true);
   const where = isMine() && r.avail ? [...new Set((r.eds || [r]).filter(e => e.avail).map(e => e.lib))] : [];
-  const av = noAvail() || unknownShelf(r) ? "" : r.avail ? `<span class="avail in">On the shelf${where.length > 1 ? ` at ${where.length} libraries` : where.length ? ` at ${esc(shortName(libNameOf(where[0])))}` : ""}</span>`
+  const av = noAvail() || unknownShelf(r) ? "" : germanArena() ? `<span lang="de" class="avail ${r.avail ? "in" : "out"}">${deStatus(r)}</span>`
+    : r.avail ? `<span class="avail in">On the shelf${where.length > 1 ? ` at ${where.length} libraries` : where.length ? ` at ${esc(shortName(libNameOf(where[0])))}` : ""}</span>`
     : `<span class="avail out">All out${r.holds ? ` · ${r.holds} hold${r.holds > 1 ? "s" : ""}` : ""}</span>`;
   return `<div class="card" data-id="${esc(r.id)}">
     <button class="cover${cover.includes("<img") ? " ld" : ""}" data-open="${esc(r.id)}" aria-label="${esc(showTitle(r.title))}">${cover}${rating}</button>
-    <button class="heart" data-fav="${esc(r.id)}" aria-pressed="${isFav(r)}" aria-label="Favorite">${isFav(r) ? "♥" : "♡"}</button>
+    <button class="heart" data-fav="${esc(r.id)}" aria-pressed="${isFav(r)}" aria-label="${germanArena() ? "Favorit" : "Favorite"}">${isFav(r) ? "♥" : "♡"}</button>
     <div class="ttl">${esc(showTitle(r.title))}${r.tv && r.sub ? `<span class="tsub">${esc(tvSub(r.sub))}</span>` : ""}</div>
     <div class="meta">${r.f === "g" ? esc(r.plat || r.disc || "") : esc(filmYear(r))}${isGuest() ? "" : ` · ${esc(r.fmts || r.fmt)}`}</div>
     ${av}
@@ -295,12 +302,17 @@ function merge(rows, seen) {
 }
 
 function openDetail(r) {
-  const yearNote = r.fy && r.disc && r.fy !== r.disc && !isGuest() ? `<b>${r.fy}</b> film, ${r.disc} disc` : `<b>${esc(filmYear(r))}</b>`;
-  const fmtLabel = isGuest() ? "" : r.fmts || r.fmt;
-  const imdb = r.imdb ? `<a class="btn ghost" href="https://www.imdb.com/title/${esc(r.imdb)}/" target="_blank" rel="noopener noreferrer">IMDb ${r.r ? r.r.toFixed(1) : ""}</a>` : "";
+  const de = germanArena();
+  const votes = de ? `aus ${Number(r.v).toLocaleString("de-DE")} Bewertungen` : `from ${Number(r.v).toLocaleString()} votes`;
+  const twoYears = r.fy && r.disc && r.fy !== r.disc && !isGuest();
+  const yearNote = !twoYears ? `<b>${esc(filmYear(r))}</b>`
+    : de ? `Film <b>${r.fy}</b> · DVD ${r.disc}` : `<b>${r.fy}</b> film, ${r.disc} disc`;
+  const fmtLabel = isGuest() || (de && twoYears) ? "" : r.fmts || r.fmt;
+  const imdb = r.imdb ? `<a class="btn ghost" href="https://www.imdb.com/title/${esc(r.imdb)}/" target="_blank" rel="noopener noreferrer">IMDb ${r.r ? score(r) : ""}</a>` : "";
   // a copy's status is only as fresh as the day it was read; the live check below replaces it with "right now" when it can
-  const when = r.live ? "" : r.at ? ` <span class="dim">· as of ${asOf(r.at)}</span>` : "";
-  const av = (r.avail ? `<b style="color:var(--ok)">On the shelf</b>${r.eds || r.copies == null ? "" : ` · ${r.copies} of ${r.total} in`}`
+  const when = r.live ? "" : r.at ? ` <span class="dim">· ${de ? "Stand" : "as of"} ${asOf(r.at)}</span>` : "";
+  const av = (de ? `<b lang="de" style="color:var(--${r.avail ? "ok" : "stamp"})">${deStatus(r)}</b>`
+    : r.avail ? `<b style="color:var(--ok)">On the shelf</b>${r.eds || r.copies == null ? "" : ` · ${r.copies} of ${r.total} in`}`
     : `<b style="color:var(--stamp)">All checked out</b>${r.holds ? ` · ${r.holds} on hold` : ""}`) + when;
   $("#detailBody").innerHTML = `<div class="in">
     <button class="x" data-close aria-label="Close">×</button>
@@ -309,20 +321,20 @@ function openDetail(r) {
       <div>
         <h2>${esc(showTitle(r.title))}</h2>
         ${r.sub ? `<p class="sub">${esc(r.sub)}</p>` : ""}
-        <div class="facts">${r.f === "g" ? esc(r.plat || "") || yearNote : yearNote}${fmtLabel ? ` · ${esc(fmtLabel)}` : ""}${r.r ? ` · <b>★ ${r.r.toFixed(1)}</b> from ${Number(r.v).toLocaleString()} votes` : ""}${noAvail() || unknownShelf(r) ? "" : `<br><span id="liveAv">${av}</span>`}</div>
-        <p id="detailSynopsis">${r.desc ? esc(r.desc) : isGuest() ? (r.imdb ? `<a href="https://www.imdb.com/title/${esc(r.imdb)}/" target="_blank" rel="noopener noreferrer">Read the synopsis on IMDb</a>` : "") : `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Read the synopsis at your library</a>`}</p>
+        <div class="facts">${r.f === "g" ? esc(r.plat || "") || yearNote : yearNote}${fmtLabel ? ` · ${esc(fmtLabel)}` : ""}${r.r ? ` · <b>★ ${score(r)}</b> ${votes}` : ""}${noAvail() || unknownShelf(r) ? "" : `<br><span id="liveAv">${av}</span>`}</div>
+        <p id="detailSynopsis">${r.desc ? esc(r.desc) : isGuest() ? (r.imdb ? `<a href="https://www.imdb.com/title/${esc(r.imdb)}/" target="_blank" rel="noopener noreferrer">${de ? "Inhalt auf IMDb lesen" : "Read the synopsis on IMDb"}</a>` : "") : `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${de ? "Beschreibung im Katalog lesen" : "Read the synopsis at your library"}</a>`}</p>
         ${(r.eds && r.eds.length > 1 || isMine()) && !isGuest() ? `<div class="facts" id="edList">${editionsHTML(r)}</div>` : ""}
         <div class="actions">
           ${isGuest()
-            ? (checkUrl(r) ? `<a class="btn" href="${esc(checkUrl(r))}" target="_blank" rel="noopener noreferrer">Check at ${esc(libLabel())}</a>`
+            ? (checkUrl(r) ? `<a class="btn" href="${esc(checkUrl(r))}" target="_blank" rel="noopener noreferrer">${de ? "Im Katalog suchen" : `Check at ${esc(libLabel())}`}</a>`
               : `<button class="btn" type="button" id="addCatalog">Check at your library</button>`)
             : isMine() ? holdButtons(r)
-            : `<a class="btn" href="${esc((r.eds?.find(e => e.avail) || r).url)}" target="_blank" rel="noopener noreferrer">${noAvail() ? `See it at ${esc(shortName(libLabel()))}` : r.avail ? "Place a hold" : "Get in line"}</a>`}
+            : `<a class="btn" href="${esc((r.eds?.find(e => e.avail) || r).url)}" target="_blank" rel="noopener noreferrer">${de ? "Im Katalog öffnen" : noAvail() ? `See it at ${esc(shortName(libLabel()))}` : r.avail ? "Place a hold" : "Get in line"}</a>`}
           ${isMine() ? guestLibs().map(e => `<a class="btn ghost" href="${esc(searchLink(e.guest.catalog, r.title))}" target="_blank" rel="noopener noreferrer">Check at ${esc(shortName(e.name) || "your other library")}</a>`).join("") : ""}
           <a class="btn ghost" href="/t?q=${encodeURIComponent(r.f === "g" ? r.title : r.title + " " + (r.fy || ""))}${r.f === "g" ? "&g=1" : ""}" target="_blank" rel="noopener noreferrer" data-trailer>Trailer</a>
           ${imdb}
           ${r.imdb && r.f !== "g" && !isTV(r) ? `<a class="btn ghost" href="https://letterboxd.com/imdb/${esc(r.imdb)}/" target="_blank" rel="noopener noreferrer">Letterboxd</a>` : ""}
-          <button class="btn ghost" data-fav="${esc(r.id)}">${isFav(r) ? "♥ Saved" : "♡ Save"}</button>
+          <button class="btn ghost" data-fav="${esc(r.id)}">${saveLabel(r)}</button>
         </div>
       </div>
     </div></div>`;
@@ -346,7 +358,7 @@ function openDetail(r) {
 // One line per edition; in the combined view they're grouped under each library's name.
 function editionsHTML(r) {
   const eds = r.eds || [edition(r)];
-  const line = e => `<a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${esc(e.fmt)}${e.disc ? ` (${e.disc})` : ""}</a>: ${e.avail ? `<b style="color:var(--ok)">${e.copies == null ? "on the shelf" : `${e.copies} in`}</b>` : e.na || noAvail() ? "see your library" : `all out${e.holds ? `, ${e.holds} holds` : ""}`}`;
+  const line = e => `<a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${esc(e.fmt)}${e.disc ? ` (${e.disc})` : ""}</a>: ${germanArena() ? deStatus(e) : e.avail ? `<b style="color:var(--ok)">${e.copies == null ? "on the shelf" : `${e.copies} in`}</b>` : e.na || noAvail() ? "see your library" : `all out${e.holds ? `, ${e.holds} holds` : ""}`}`;
   if (!isMine()) return eds.map(line).join("<br>");
   const libs = [...new Set(eds.map(e => e.lib))];
   return libs.map(l => `<b>${esc(libNameOf(l))}</b><br>${eds.filter(e => e.lib === l).map(line).join("<br>")}`).join("<br>");
@@ -397,7 +409,7 @@ function toggleFav(id) {
   save();
   document.querySelectorAll(`[data-fav="${CSS.escape(id)}"]`).forEach(b => {
     b.setAttribute("aria-pressed", isFav(r));
-    b.textContent = b.classList.contains("heart") ? (isFav(r) ? "♥" : "♡") : (isFav(r) ? "♥ Saved" : "♡ Save");
+    b.textContent = b.classList.contains("heart") ? (isFav(r) ? "♥" : "♡") : saveLabel(r);
   });
   counts();
   if (!me.uid && Object.keys(S.faves).length === 3 && !S.nudged) {
@@ -473,7 +485,7 @@ async function liveMore(my = run, fillPages = 0) {
     const localFilters = S.onShelf || S.plat || S.minR || S.y0 || S.y1;
     $("#status").innerHTML = esc(d.total ? (localFilters ? `${$("#grid").children.length.toLocaleString()} matches loaded · ${d.total.toLocaleString()} catalog results` : `${d.total.toLocaleString()} titles`) : "Nothing here at this library.") + liveNote();
     paintCopyToast();
-    if (page < pages) $("#more").innerHTML = moreResultsButton;
+    if (page < pages) $("#more").innerHTML = moreResultsButton();
     else $("#more").textContent = d.total ? "That's the whole shelf." : "";
   } catch (e) {
     failed = true;
@@ -739,7 +751,7 @@ function statusTimes(d) {
   let i = 0, b = 0, end = adds.length ? adds[0][1] : 0;
   return () => { while (b < adds.length && i >= end) { b++; end += b < adds.length ? adds[b][1] : 0; } i++; return b < adds.length ? adds[b][0] : full; };
 }
-const asOf = t => t ? new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
+const asOf = t => t ? new Date(t).toLocaleDateString(germanArena() ? "de-DE" : "en-US", { month: "short", day: "numeric" }) : "";
 
 function buildSnap(lib, d) {
   const films = [], games = [], seenF = new Map(), at = statusTimes(d);
@@ -955,7 +967,13 @@ function snapRender() {
   $("#grid").innerHTML = "";
   const when = asOf(SNAP.shelfAt || SNAP.finished);
   const q = $("#q").value.trim();
-  if (isGuest()) {
+  if (germanArena()) {
+    const cat = isGuest() ? guestCatalog() : readerCatalog(S.lib, libUrlOf(S.lib));
+    const count = snapList.length.toLocaleString("de-DE");
+    const label = isGuest() ? `${count} beliebte Filme · Wähle einen Film für die Katalogsuche`
+      : `${count} Titel <span class="dim">· aktualisiert am ${asOf(SNAP.finished)}</span>`;
+    $("#status").innerHTML = q ? `${count} Treffer · <a href="${esc(searchLink(cat, q))}" target="_blank" rel="noopener noreferrer">„${esc(q)}“ im Katalog suchen</a>` : label;
+  } else if (isGuest()) {
     // a reminder that stays put: these are popular movies, and Check opens the visitor's own catalog
     const cat = guestCatalog(), n = snapList.length.toLocaleString();
     $("#status").innerHTML = !cat ? `${n} popular movies · <button class="link" id="addCatalogToast">Add your catalog link</button> to check them at your library`
@@ -974,15 +992,16 @@ function snapRender() {
 }
 
 function snapMore() {
-  if (snapShown >= snapList.length) { $("#more").textContent = snapList.length ? "That's the whole shelf." : (($("#q").value.trim()) ? "" : "Nothing matches these filters."); return; }
+  const de = germanArena(), end = de ? "Alle Titel angezeigt." : "That's the whole shelf.";
+  if (snapShown >= snapList.length) { $("#more").textContent = snapList.length ? end : ($("#q").value.trim() ? "" : de ? "Keine passenden Titel." : "Nothing matches these filters."); return; }
   const next = snapList.slice(snapShown, snapShown + PER);
   snapShown += next.length;
   $("#grid").insertAdjacentHTML("beforeend", next.map(cardHTML).join(""));
-  if (snapShown < snapList.length) $("#more").innerHTML = moreResultsButton;
-  else $("#more").textContent = "That's the whole shelf.";
+  if (snapShown < snapList.length) $("#more").innerHTML = moreResultsButton();
+  else $("#more").textContent = end;
 }
 
-const moreResultsButton = '<button class="link" type="button" id="loadMore">Load more results</button>';
+const moreResultsButton = () => `<button class="link" type="button" id="loadMore">${germanArena() ? "Mehr Titel laden" : "Load more results"}</button>`;
 
 function loadMore() { if (snapping) return; if (instant()) snapMore(); else return liveMore(); }
 
@@ -1028,7 +1047,7 @@ function paintActive() {
   if (S.fmt === "games") for (const p of platsOn()) bits.push(["plat:" + p, p]);
   if (S.y0 || S.y1) bits.push(["years", `${S.y0 || YEAR_MIN} to ${S.y1 || YEAR_MAX}`]);
   if (S.minR) bits.push(["minR", `★ ${S.minR}+`]);
-  if (S.onShelf) bits.push(["onShelf", "On the shelf"]);
+  if (S.onShelf) bits.push(["onShelf", germanArena() ? "Verfügbar" : "On the shelf"]);
   $("#active").innerHTML = bits.map(([k, l]) => `<button class="tag" data-clear="${k}" aria-label="Remove ${esc(l)}">${esc(l)} <span aria-hidden="true">×</span></button>`).join("") +
     (bits.length > 1 ? `<button class="link" data-clear="all">Clear all</button>` : "");
   const n = activeCount();
@@ -1077,7 +1096,7 @@ function openFilters() {
     </div>
     ${games ? "" : `<h3>Rating</h3>
     <label class="range1">At least <output id="mro">${S.minR ? "★ " + S.minR : "any"}</output><input type="range" id="minR" min="0" max="9" step="0.5" value="${S.minR}"></label>`}
-    ${noAvail() ? "" : `<label class="toggle big"><input type="checkbox" id="onShelfF" ${S.onShelf ? "checked" : ""}> On the shelf now</label>`}
+    ${noAvail() ? "" : `<label class="toggle big"><input type="checkbox" id="onShelfF" ${S.onShelf ? "checked" : ""}> ${germanArena() ? "Nur verfügbare Titel" : "On the shelf now"}</label>`}
     ${can4K() ? `<label class="toggle big"><input type="checkbox" id="k4F" ${S.k4 ? "checked" : ""}> 4K Ultra HD only</label>` : ""}
     <label class="toggle big"><input type="checkbox" id="bigF" ${S.big ? "checked" : ""}> Bigger tiles</label>
     <div class="stack" style="margin-top:18px">
@@ -1706,24 +1725,31 @@ async function upgradeGuest() {
   }
   if (!isGuest() || copyIdOf(guestCatalog()) !== id) return;
   openReaderLib(id, S.libName, readerUrl(cat));
-  toast(`${S.libName || "Your library"}'s own shelf is ready.`);
+  toast(germanArena() ? "Der DVD-Bestand ist jetzt verfügbar." : `${S.libName || "Your library"}'s own shelf is ready.`);
 }
 // Said once, plainly, the first time someone opens a library we can't read.
 function guestIntro() {
   const cat = guestCatalog(), key = "nl-intro-" + (cat?.host || "none");
   try { if (localStorage.getItem(key)) return; localStorage.setItem(key, "1"); } catch {}
-  const who = S.libName || "Your library", at = libLabel();
-  $("#guestIntroBody").innerHTML = `<div class="in acct-body"><button class="x" data-close aria-label="Close">×</button>
-    ${cat && copyIdOf(cat) && !S.guest?.noCopy ? `<h2>We're copying ${esc(S.libName ? S.libName + "'s" : "your library's")} shelves now</h2>
-      <p>It's usually ready within the hour, and this page switches to your library's own movies by itself.</p>
+  const at = libLabel(), owner = S.libName ? S.libName + (/s$/i.test(S.libName) ? "'" : "'s") : "your library's";
+  if (germanArena()) {
+    $("#guestIntroBody").innerHTML = `<div lang="de" class="in acct-body"><button class="x" data-close aria-label="Schließen">×</button>
+      <h2>${esc(S.libName || "Deine Bibliothek")}</h2>
+      <p>${S.guest?.noCopy ? "Der DVD-Bestand kann derzeit nicht geladen werden." : "Wir laden den DVD-Bestand. Das kann mehrere Tage dauern. Sobald die Liste fertig ist, erscheint sie automatisch hier."}</p>
+      <p>Bis dahin siehst du beliebte Filme aus anderen Bibliotheken. Wähle einen Film und dann <b>Im Katalog suchen</b>, um die Verfügbarkeit zu prüfen.</p>
+      <button class="btn" type="button" data-close style="width:100%;margin-top:6px">Filme anzeigen</button>
+      ${emailFormHTML("library", { label: "E-Mail erhalten, sobald der DVD-Bestand verfügbar ist", button: "Benachrichtigen" })}</div>`;
+  } else $("#guestIntroBody").innerHTML = `<div class="in acct-body"><button class="x" data-close aria-label="Close">×</button>
+    ${cat && copyIdOf(cat) && !S.guest?.noCopy ? `<h2>We're copying ${esc(owner)} shelves now</h2>
+      <p>${cat.system === "axiell" ? "This can take a day or more." : "It's usually ready within the hour."} This page switches to your library's own movies by itself.</p>
       <p>Until then, here are popular movies from libraries across the country. Tap any movie, then <b>Check at ${esc(at)}</b> to search your library for it.</p>`
-    : cat ? `<h2>We can't read ${esc(S.libName ? S.libName + "'s" : "your library's")} catalog yet</h2>
+    : cat ? `<h2>We can't read ${esc(owner)} catalog yet</h2>
       <p>It runs on a catalog system we haven't learned to read yet. Until we can, here are popular movies from libraries across the country.</p>
       <p>Tap any movie, then <b>Check at ${esc(at)}</b>, and your library's catalog opens with that movie already searched.</p>`
     : `<h2>We couldn't find your library's catalog</h2>
       <p>Here are popular movies from libraries across the country. Add your catalog link from the home page any time, and every movie gets a button that searches your library for it.</p>`}
     <button class="btn" type="button" data-close style="width:100%;margin-top:6px">Show me the movies</button>
-    ${emailFormHTML("library", { label: `Get an email when we can show ${S.libName ? esc(S.libName) + "'s" : "your library's"} shelves`, button: "Notify me" })}</div>`;
+    ${emailFormHTML("library", { label: `Get an email when we can show ${esc(owner)} shelves`, button: "Notify me" })}</div>`;
   $("#guestIntro").showModal();
   emailAsked();
 }
@@ -1731,10 +1757,11 @@ function guestIntro() {
 // ---- email sign-ups: "my library is ready" and "updates" ---------------------------------
 // Optional, and stored only on our server (see the privacy page). Nothing is emailed from here.
 function emailFormHTML(kind, { label, button }) {
+  const de = kind === "library" && germanArena(), address = de ? "E-Mail" : "Your email";
   return `<form class="email-form intro-email" data-kind="${kind}" novalidate>
     <label>${label}</label>
-    <div class="row"><input type="email" name="email" autocomplete="email" placeholder="Your email" required aria-label="Your email"><input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"><button type="submit">${button}</button></div>
-    ${kind === "library" ? `<label class="check"><input type="checkbox" name="updates"> Also send me Nomad Library updates</label>` : ""}
+    <div class="row"><input type="email" name="email" autocomplete="email" placeholder="${address}" required aria-label="${address}"><input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"><button type="submit">${button}</button></div>
+    ${kind === "library" ? `<label class="check"><input type="checkbox" name="updates"> ${de ? "Auch Neuigkeiten von Nomad Library erhalten" : "Also send me Nomad Library updates"}</label>` : ""}
     <p class="err" role="status" aria-live="polite"></p>
   </form>`;
 }
@@ -1744,18 +1771,19 @@ document.addEventListener("submit", async e => {
   if (!f) return;
   e.preventDefault();
   const msg = f.querySelector(".err"), email = f.email.value.trim(), kind = f.dataset.kind;
+  const de = kind === "library" && germanArena();
   msg.classList.remove("ok");
-  if (!/^\S+@\S+\.\S+$/.test(email)) { msg.textContent = "That email doesn't look right. Check it and try again."; return; }
+  if (!/^\S+@\S+\.\S+$/.test(email)) { msg.textContent = de ? "Bitte prüfe deine E-Mail-Adresse." : "That email doesn't look right. Check it and try again."; return; }
   const lib = kind === "library" ? { name: S.libName || "", url: guestCatalog()?.url || "" } : null;
   const send = k => api("/api/notify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, kind: k, lib, website: f.website.value }) });
-  msg.textContent = "Saving…";
+  msg.textContent = de ? "Wird gespeichert…" : "Saving…";
   try {
     await send(kind);
     if (kind === "library" && f.updates?.checked) await send("updates");
     emailAsked();
     if (kind === "updates" || f.updates?.checked) updatesDone();
     msg.classList.add("ok");
-    msg.textContent = kind === "library" ? `Thanks. We'll email you when ${S.libName ? S.libName + "'s" : "your library's"} shelves are ready.` : "Thanks. You're on the list.";
+    msg.textContent = de ? "Danke. Wir benachrichtigen dich, sobald der DVD-Bestand verfügbar ist." : kind === "library" ? `Thanks. We'll email you when ${S.libName ? S.libName + "'s" : "your library's"} shelves are ready.` : "Thanks. You're on the list.";
     f.querySelector(".row").hidden = true; f.querySelector(".check")?.remove();
     const card = f.closest("#updToast"); if (card) setTimeout(() => card.remove(), 2500);
   } catch (err) { msg.textContent = err.message; }
@@ -1809,6 +1837,9 @@ async function chooseLibrary(q, demo = false) {
   $("#pickErr").textContent = "";
   const looking = setTimeout(() => { $("#pickErr").textContent = "Opening…"; }, 300);
   try {
+    // Keep Wicket sessions and personal searches out of the resolver URL. The portlet names Arena on custom hosts.
+    const cat = readCatalogLink(q);
+    if (cat?.system === "axiell") q = cat.url + "?p_p_id=searchResult_WAR_arenaportlet";
     const info = await api("/api/library?q=" + encodeURIComponent(q));
     clearTimeout(looking); $("#pickErr").textContent = "";
     S.lib = info.slug; S.libName = info.name; S.demo = demo; S.shelf = "all"; S.sort = ""; clearFilter("all"); S.fmt = "all";

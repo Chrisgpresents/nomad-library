@@ -6,6 +6,8 @@ Nomad Library is made by [Nomad Over Normal](https://www.youtube.com/@NomadOverN
 
 Everyone whose change was merged is listed here, newest first. GitHub also keeps the [full contributor list](https://github.com/Chrisgpresents/nomad-library/graphs/contributors).
 
+- [@horizonends](https://github.com/horizonends): the Axiell Arena reader for Hagen, Freiburg and Bedfordshire, German wording for the German catalogs, and a fix that makes every first request wait as long as the library asks (#112, data #6)
+- [@daxtron2](https://github.com/daxtron2): Rhode Island's catalogs are recognized (#109)
 - [@juliusbenedikt](https://github.com/juliusbenedikt): German and Austrian OCLC OPEN catalogs, link recognition and the copier's reader (#98, data #2)
 - [@natedob](https://github.com/natedob): the Budapest catalogs, Corvina WebPac and the Monguz portal, with the Corvina reader (#100, data #3)
 - [@payne8](https://github.com/payne8): the Aspen Discovery reader in the copier (data #4)

@@ -29,7 +29,11 @@ export async function onRequestPost(ctx) {
   const reader = isReaderLib(lib) && lib.length <= 90 && READER_SYSTEMS.includes(lib.split(".")[0]);
   if (!reader && !SLUG_RE.test(lib)) return json({ error: "Pick a library first." }, { status: 400 });
   // the link must be the catalog the id names: same system, same address
-  if (reader) { const cat = readCatalogLink(url, lib.split(".")[0]); if (!cat || readerId(cat) !== lib) url = ""; }
+  if (reader) {
+    const cat = readCatalogLink(url, lib.split(".")[0]);
+    if (!cat || readerId(cat) !== lib) url = "";
+    else if (cat.system === "axiell") url = cat.url;   // no Wicket session or search terms in the public copy index
+  }
   if (reader && !url) return json({ error: "That catalog link doesn't match." }, { status: 400 });
   const have = await env.DB.prepare("SELECT slug, name, wanted FROM libs WHERE slug = ?").bind(lib).first();
   if (have?.wanted) return json({ ok: true }, { headers: { "cache-control": "no-store" } });

@@ -8,6 +8,7 @@ const SYSTEMS = [
   // [code, test on the whole address]
   ["bibliocommons", /\.bibliocommons\.com/i],
   ["bklyn", /^https?:\/\/(discover|www)\.bklynlibrary\.org|^https?:\/\/bklynlibrary\.org/i],   // Brooklyn Public Library's own catalog
+  ["axiell", /^https?:\/\/(?:beds-arena\.culturalservices\.net|hagen\.arena\.axiell\.de|(?:www\.)?stadtbibliothek\.freiburg\.de)(?:\/|$)|\/web\/arena(?:[/?#;]|$)|_WAR_arenaportlet\b/i],
   ["enterprise", /\.sirsi\.net|\/client\/[a-z]{2}_[A-Z]{2}\b/i],   // before Aspen: Aspen's "/search/results" test matches Enterprise links too
   ["aspen", /aspendiscovery\.org|\.oslri\.net|[?&]browseCategory=|\/(Search\/Results|GroupedWork|Union\/Search|MyAccount\/Home)\b/i],
   ["vega", /iiivega\.com/i],
@@ -42,6 +43,8 @@ const NO_ENCORE = new Set(["catalog.npl.org", "cat.danburylibrary.org", "catalog
 export function catalogSystem(href) {
   return (SYSTEMS.find(([, re]) => re.test(href)) || [""])[0];
 }
+
+const arenaRoot = path => (path.match(/^((?:\/[\w.-]+)*\/web\/[\w-]+)/i) || ["", "/web/arena"])[1];
 
 // -> { url, host, system, find } where find has {q} where the title goes; null when it is not a web address.
 // knownSystem: the system when the page itself told us (a catalog on the library's own domain).
@@ -86,6 +89,16 @@ export function readCatalogLink(input, knownSystem = "") {
       const pre = (p.match(/^(.*?\/CorvinaWeb)/i) || ["", "/WebPac/CorvinaWeb"])[1];
       find = `${o}${pre}?action=find&index0=ZUTY&text0={q}&textlogic0=and&pagesize=10`; break;
     }
+    case "axiell": {
+      // Arena search and record links can carry a visitor's Wicket session. Keep only the portal path.
+      if (u.username || u.password) return null;
+      const host = u.hostname === "stadtbibliothek.freiburg.de" ? "www." + u.hostname : u.hostname;
+      const german = /^(?:hagen\.arena\.axiell\.de|www\.stadtbibliothek\.freiburg\.de)$/.test(host) || /^\/suche(?:[;/]|$)/.test(p);
+      const url = "https://" + host + (german ? "/suche" : arenaRoot(p) + "/search");
+      find = url + "?p_p_id=searchResult_WAR_arenaportlet&p_p_lifecycle=1&p_p_state=normal" +
+        "&p_r_p_arena_urn%3Aarena_facet_queries=mediaClass_facet%3Ddvd&p_r_p_arena_urn%3Aarena_search_query={q}&p_r_p_arena_urn%3Aarena_search_type=solr";
+      return { url, host: u.hostname.replace(/^www\./, ""), system, find };
+    }
     case "monguz": find = `${o}/search?p_p_id=GenericSearch_WAR_akfweb&p_p_lifecycle=1&p_p_state=normal&p_p_mode=view&_GenericSearch_WAR_akfweb_searchType=simple&term={q}&type=allFields&dbid=solr`; break;
     case "carl": find = `${o}/?section=search&term={q}`; break;
     case "spydus": find = `${o}/cgi-bin/spydus.exe/ENQ/WPAC/BIBENQ?ENTRY={q}&ENTRY_NAME=BS&ENTRY_TYPE=K&NRECS=20`; break;
@@ -102,6 +115,9 @@ export function readCatalogLink(input, knownSystem = "") {
 // A friendly name from the address when nothing better is known: roxbury.aspendiscovery.org -> "Roxbury".
 // Only hosted catalogs carry the library's own name in the address, so anything else stays unnamed.
 export function nameFromHost(host) {
+  if (host === "beds-arena.culturalservices.net") return "Bedfordshire Libraries";
+  if (host === "hagen.arena.axiell.de") return "Stadtbücherei Hagen";
+  if (host === "stadtbibliothek.freiburg.de") return "Stadtbibliothek Freiburg";
   const parts = String(host || "").toLowerCase().split(".");
   if (parts.length < 3 || !/aspendiscovery\.org$|bibliocommons\.com$/.test(host)) return "";
   const w = parts[0];
@@ -122,7 +138,7 @@ export function searchLink(cat, title) {
 // Library ids look like "vega.sdpl.na5.iiivega.com" ("<system>.<host>", plus "_<scope>" for some systems). BiblioCommons
 // slugs never contain a dot, so a dot is how both the page and the server tell them apart.
 export const isReaderLib = lib => typeof lib === "string" && /^[a-z0-9]+\.[a-z0-9.-]+(_[a-z0-9-]+)?$/.test(lib);
-export const READER_SYSTEMS = ["vega", "polaris", "enterprise", "carl", "spydus", "encore", "corvina", "open", "koha", "sierra", "atriuum", "bklyn", "apollo", "evergreen"];
+export const READER_SYSTEMS = ["vega", "polaris", "enterprise", "carl", "spydus", "encore", "corvina", "open", "koha", "sierra", "atriuum", "bklyn", "apollo", "evergreen", "axiell"];
 // A catalog link -> the id we copy it under, or "" when we can't copy that system yet.
 // These mirror libFromUrl() in nomad-library-data/readers/<system>.mjs; the copier refuses a link whose id differs.
 export function readerId(cat) {
@@ -155,6 +171,12 @@ export function readerId(cat) {
   if (cat.system === "spydus") {
     const m = u.pathname.match(/^(.*?\/cgi-bin\/spydus\.exe)/i), prefix = m ? m[1] : "/cgi-bin/spydus.exe";
     return ("spydus." + host + (prefix === "/cgi-bin/spydus.exe" ? "" : "_" + prefix.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase())).replace(/[^a-z0-9._-]/g, "");
+  }
+  if (cat.system === "axiell") {
+    // only the 3 Arena catalogs the reader was tried on; any other one still gets Check at, without a promised copy
+    if (!/^(beds-arena\.culturalservices\.net|hagen\.arena\.axiell\.de|www\.stadtbibliothek\.freiburg\.de)$/.test(host)) return "";
+    const root = arenaRoot(u.pathname);
+    return "axiell." + host + (root === "/web/arena" ? "" : "_" + root.slice(1).toLowerCase().replace(/[^a-z0-9]+/g, "-"));
   }
   if (cat.system === "corvina") {
     const m = u.pathname.match(/^(.*?\/CorvinaWeb)/i), prefix = m ? m[1] : "/WebPac/CorvinaWeb";
