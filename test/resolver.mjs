@@ -1,7 +1,7 @@
 // The website check (/api/library) with the network mocked: pasting any normal library website should find the catalog.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readCatalogLink, readerId, isReaderLib, readerCatalog } from "../public/catalog.js";
+import { readCatalogLink, readerId, isReaderLib, readerCatalog, searchLink } from "../public/catalog.js";
 import { onRequestGet as library } from "../functions/api/library.js";
 import { onRequestPost as request } from "../functions/api/request.js";
 import { onRequestPost as notify } from "../functions/api/notify.js";
@@ -197,3 +197,11 @@ await test("email sign-ups: checked, robots ignored, a duplicate is one row, the
   assert.match(await r.text(), /unsubscribed/); assert.equal(rows.size, 0, "unsubscribe deletes every row for that address");
 });
 globalThis.fetch = original;
+
+test("a library that switched Encore off is searched, and copied, through its classic catalog (#29)", () => {
+  const c = readCatalogLink("https://catalog.npl.org/iii/encore/home?lang=eng");
+  assert.equal(c.system, "sierra"); assert.equal(readerId(c), "sierra.catalog.npl.org");
+  assert.equal(searchLink(c, "Dark Knight"), "https://catalog.npl.org/search/X?SEARCH=Dark%20Knight&SORT=D");
+  assert.equal(readerCatalog("encore.catalog.npl.org", "https://catalog.npl.org/iii/encore/").find, c.find);   // visitors who saved it before
+  assert.equal(readCatalogLink("https://encore.delco.lib.pa.us/iii/encore/").system, "encore");
+});

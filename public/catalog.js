@@ -37,6 +37,8 @@ export function looksLikeCatalog(cat) {
   return /^(catalog|catalogue|search|find|opac|webpac|discover|discovery|encore|polaris|pac|ls2pac|library-catalog)\./i.test(u.hostname) || /catalog|opac|\/search|discover/i.test(u.pathname);
 }
 
+const NO_ENCORE = new Set(["catalog.npl.org", "cat.danburylibrary.org", "catalog.collierlibrary.org", "catalog.sewanee.edu", "riopl.ci.rio-rancho.nm.us",
+  "catalog.lioninc.org", "innopac.kcpl.lib.in.us", "mlnapp.raleigh.lib.wv.us", "web-iii.yolocounty.org"]);   // checked 12.19.26
 export function catalogSystem(href) {
   return (SYSTEMS.find(([, re]) => re.test(href)) || [""])[0];
 }
@@ -53,6 +55,8 @@ export function readCatalogLink(input, knownSystem = "") {
   if (under && under !== s) return readCatalogLink(under);   // a walled catalog: use the library's open one underneath
   if (!/\.[a-z]{2,}$/i.test(u.hostname)) return null;
   const href = u.href, system = knownSystem || catalogSystem(href);
+  // these libraries switched Encore off (every page a 404); their classic catalog still answers at the same address (#29)
+  if (system === "encore" && NO_ENCORE.has(u.hostname.toLowerCase())) return readCatalogLink(`https://${u.hostname}/search/X`, "sierra");
   const o = u.origin, p = u.pathname, qp = u.searchParams;
   let find = "";
   switch (system) {
