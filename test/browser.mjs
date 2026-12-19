@@ -7,12 +7,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
-import { pathToFileURL } from "node:url";
+import { pathToFileURL, fileURLToPath } from "node:url";
 
 let puppeteer;
 try { puppeteer = createRequire(import.meta.url)("puppeteer-core"); }
 catch { puppeteer = createRequire(path.join(os.homedir(), "node_modules") + "/")("puppeteer-core"); }
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");   // works on Windows too
 const PUBLIC = path.join(ROOT, "public");
 const { shape } = await import(pathToFileURL(path.join(ROOT, "lib/core.js")).href);
 const { onRequestGet: libraryApi } = await import(pathToFileURL(path.join(ROOT, "functions/api/library.js")).href);
@@ -40,7 +40,8 @@ async function realLibraryApi(W, url) {
     return { status: res.status, body: await res.text() };
   } finally { globalThis.fetch = realFetch; }
 }
-const CHROME = process.env.CHROME_PATH || ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find(p => fs.existsSync(p));
+const CHROME = process.env.CHROME_PATH || ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium",
+  "C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"].find(p => fs.existsSync(p));
 const FIXTURE_DIR = process.env.FIXTURE_DIR || "";
 const ONLY = process.argv[2] || "";
 const HOST = "library.nomadovernormal.com", SNAPHOST = "nomad-library-copies.pages.dev";
@@ -742,6 +743,15 @@ scenario("a Vega catalog: not copied yet = popular shelf + one copy request, the
   await p3.click("#grid .card .cover"); await sleep(400);
   const t3 = await p3.$eval("#detailBody", e => e.textContent);
   ok(!/All checked out|Get in line|Place a hold/.test(t3) && /See it at/.test(t3), "movie page: no shelf status, a plain 'See it at' link");
+  // a BiblioCommons library read through its own catalog, whose copy forgot to say it has no shelf status (#110)
+  W.snap.acl = { body: zlib.gzipSync(JSON.stringify({ ver: Date.now(), finished: Date.now(), total: 60, sc: "", src: "sierra", rows: naRows })) };
+  W.libs.push(["acl", "Allegheny County Libraries"]);
+  const { page: p4 } = await newPage(b, W);
+  await p4.goto(`https://${HOST}/?lib=acl`, { waitUntil: "domcontentloaded" });
+  await waitCards(p4, 12);
+  ok((await p4.$$("#grid .avail")).length === 0, "not one title on the shelf in the whole copy: no 'All out' labels (#110)");
+  await p4.click("#grid .card .cover"); await sleep(400);
+  ok(!/All checked out|all out/.test(await p4.$eval("#detailBody", e => e.textContent)), "and the movie page doesn't say checked out");
 });
 
 scenario("finding your library: paste any catalog link or website, no second paste", async b => {
@@ -1007,9 +1017,12 @@ scenario("shelf pagination: scrolling loads by itself for a few pages, then a bu
 });
 
 // ---- run ------------------------------------------------------------------------------------------------
+// SHARD=2/6 runs every 6th scenario, starting at the 2nd: 6 of them side by side cover the whole file in about a minute
+const [SHARD, SHARDS] = (process.env.SHARD || "1/1").split("/").map(Number);
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--no-first-run", "--disable-gpu", ...(process.env.CI ? ["--no-sandbox"] : [])] });
 try {
-  for (const [name, fn] of SCENARIOS) {
+  for (const [i, [name, fn]] of [...SCENARIOS].entries()) {
+    if (i % SHARDS !== SHARD - 1) continue;
     if (ONLY && !name.includes(ONLY)) continue;
     console.log(`\n== ${name}`);
     try { await Promise.race([fn(browser), sleep(120e3).then(() => { throw new Error("scenario timed out"); })]); }

@@ -46,9 +46,9 @@ addEventListener("pagehide", flushSave);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushSave(); });
 // An account keeps favorites slim and the watchlist without its matches (those are rebuilt on the device): whole
 // rows made ~80 favorites overflow the account and stop saving (feedback 255).
-const FAV_KEYS = ["id", "rid", "title", "sub", "f", "fmt", "fmts", "disc", "img", "avail", "holds", "genres", "tv", "plat", "r", "v", "imdb", "fy", "url", "lib", "added"];
+const FAV_KEYS = ["id", "rid", "title", "sub", "f", "fmt", "fmts", "disc", "img", "avail", "holds", "genres", "tv", "plat", "r", "v", "imdb", "fy", "url", "lib", "added", "na"];
 const slimFav = r => { const o = {}; for (const k of FAV_KEYS) if (r[k] != null && r[k] !== "") o[k] = r[k];
-  if (r.eds?.length > 1) o.eds = r.eds.map(e => ({ id: e.id, rid: e.rid, lib: e.lib, fmt: e.fmt, url: e.url, avail: e.avail, holds: e.holds, disc: e.disc })); return o; };
+  if (r.eds?.length > 1) o.eds = r.eds.map(e => ({ id: e.id, rid: e.rid, lib: e.lib, fmt: e.fmt, url: e.url, avail: e.avail, holds: e.holds, disc: e.disc, ...(e.na ? { na: 1 } : {}) })); return o; };
 const synced = () => ({ ...(S.demo ? {} : { lib: S.lib, libName: S.libName, ...(S.lib === "shelf" ? { guest: S.guest } : {}) }), libs: S.libs, fmt: S.fmt,
   faves: Object.fromEntries(Object.entries(S.faves).map(([k, r]) => [k, slimFav(r)])), watch: S.watch && { ...S.watch, matches: undefined } });
 
@@ -153,6 +153,11 @@ const isGuest = () => S.lib === GUEST;
 const isMine = () => S.lib === MINE;
 // no shelf status to show: guests, and copies from catalogs that don't report it (snap "na", e.g. older LS2 PAC)
 const noAvail = () => isGuest() || (!isMine() && SNAP?.lib === S.lib && !!SNAP?.na);
+// A copy where not one title is on the shelf has no shelf status, whatever its "na" says: libraries read through their
+// own catalog lost that flag, and Allegheny's 69,000 titles all said checked out (#110).
+const noShelf = d => !!d.na || (d.rows.length > 50 && !d.rows.some(x => x[6]));
+// in All my libraries: nobody is known to have it in, and at least one of them can't say
+const unknownShelf = r => !r.avail && (r.eds || [r]).some(e => e.na);
 const libKey = e => e.lib === GUEST ? "shelf:" + (e.guest?.catalog?.host || e.guest?.host || e.name || "") : e.lib;
 const readableLibs = () => S.libs.filter(e => e.lib !== GUEST);
 const guestLibs = () => S.libs.filter(e => e.lib === GUEST && e.guest?.catalog?.url);
@@ -209,7 +214,7 @@ function cardHTML(r) {
   const rating = badgeHTML(r);
   const cover = coverHTML(r, true);
   const where = isMine() && r.avail ? [...new Set((r.eds || [r]).filter(e => e.avail).map(e => e.lib))] : [];
-  const av = noAvail() ? "" : r.avail ? `<span class="avail in">On the shelf${where.length > 1 ? ` at ${where.length} libraries` : where.length ? ` at ${esc(shortName(libNameOf(where[0])))}` : ""}</span>`
+  const av = noAvail() || unknownShelf(r) ? "" : r.avail ? `<span class="avail in">On the shelf${where.length > 1 ? ` at ${where.length} libraries` : where.length ? ` at ${esc(shortName(libNameOf(where[0])))}` : ""}</span>`
     : `<span class="avail out">All out${r.holds ? ` · ${r.holds} hold${r.holds > 1 ? "s" : ""}` : ""}</span>`;
   return `<div class="card" data-id="${esc(r.id)}">
     <button class="cover${r.img ? " ld" : ""}" data-open="${esc(r.id)}" aria-label="${esc(showTitle(r.title))}">${cover}${rating}</button>
@@ -225,7 +230,7 @@ function remember(rows) { for (const r of rows) rowsById.set(r.id, r); return ro
 
 // One card per film: the library often has the DVD, the Blu-ray and a reissue as separate records.
 const filmKey = r => norm(r.title) + "|" + (r.imdb || r.disc || "") + "|" + (r.tv ? norm(r.sub) : "");
-function edition(r) { return { id: r.id, rid: r.rid || r.id, lib: r.lib || S.lib, fmt: r.fmt, url: r.url, avail: r.avail, copies: r.copies, total: r.total, holds: r.holds, img: r.img, disc: r.disc, at: r.at }; }
+function edition(r) { return { id: r.id, rid: r.rid || r.id, lib: r.lib || S.lib, fmt: r.fmt, url: r.url, avail: r.avail, copies: r.copies, total: r.total, holds: r.holds, img: r.img, disc: r.disc, at: r.at, ...(r.na ? { na: 1 } : {}) }; }
 function absorb(into, r) {
   into.eds = into.eds || [edition(into)];
   if (into.eds.some(e => e.id === r.id)) return;
@@ -263,7 +268,7 @@ function openDetail(r) {
       <div>
         <h2>${esc(showTitle(r.title))}</h2>
         ${r.sub ? `<p class="sub">${esc(r.sub)}</p>` : ""}
-        <div class="facts">${r.f === "g" ? esc(r.plat || "") || yearNote : yearNote}${fmtLabel ? ` · ${esc(fmtLabel)}` : ""}${r.r ? ` · <b>★ ${r.r.toFixed(1)}</b> from ${Number(r.v).toLocaleString()} votes` : ""}${noAvail() ? "" : `<br><span id="liveAv">${av}</span>`}</div>
+        <div class="facts">${r.f === "g" ? esc(r.plat || "") || yearNote : yearNote}${fmtLabel ? ` · ${esc(fmtLabel)}` : ""}${r.r ? ` · <b>★ ${r.r.toFixed(1)}</b> from ${Number(r.v).toLocaleString()} votes` : ""}${noAvail() || unknownShelf(r) ? "" : `<br><span id="liveAv">${av}</span>`}</div>
         <p id="detailSynopsis">${r.desc ? esc(r.desc) : isGuest() ? (r.imdb ? `<a href="https://www.imdb.com/title/${esc(r.imdb)}/" target="_blank" rel="noopener noreferrer">Read the synopsis on IMDb</a>` : "") : `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Read the synopsis at your library</a>`}</p>
         ${(r.eds && r.eds.length > 1 || isMine()) && !isGuest() ? `<div class="facts" id="edList">${editionsHTML(r)}</div>` : ""}
         <div class="actions">
@@ -300,7 +305,7 @@ function openDetail(r) {
 // One line per edition; in the combined view they're grouped under each library's name.
 function editionsHTML(r) {
   const eds = r.eds || [edition(r)];
-  const line = e => `<a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${esc(e.fmt)}${e.disc ? ` (${e.disc})` : ""}</a>: ${e.avail ? `<b style="color:var(--ok)">${e.copies == null ? "on the shelf" : `${e.copies} in`}</b>` : `all out${e.holds ? `, ${e.holds} holds` : ""}`}`;
+  const line = e => `<a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${esc(e.fmt)}${e.disc ? ` (${e.disc})` : ""}</a>: ${e.avail ? `<b style="color:var(--ok)">${e.copies == null ? "on the shelf" : `${e.copies} in`}</b>` : e.na || noAvail() ? "see your library" : `all out${e.holds ? `, ${e.holds} holds` : ""}`}`;
   if (!isMine()) return eds.map(line).join("<br>");
   const libs = [...new Set(eds.map(e => e.lib))];
   return libs.map(l => `<b>${esc(libNameOf(l))}</b><br>${eds.filter(e => e.lib === l).map(line).join("<br>")}`).join("<br>");
@@ -309,7 +314,7 @@ function holdButtons(r) {
   const eds = r.eds || [edition(r)];
   return [...new Set(eds.map(e => e.lib))].map(l => {
     const mine = eds.filter(e => e.lib === l), e = mine.find(x => x.avail) || mine[0];
-    return `<a class="btn" href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${e.avail ? "Place a hold" : "Get in line"} at ${esc(shortName(libNameOf(l)))}</a>`;
+    return `<a class="btn" href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${e.avail ? "Place a hold" : e.na ? "See it" : "Get in line"} at ${esc(shortName(libNameOf(l)))}</a>`;
   }).join("");
 }
 
@@ -691,7 +696,7 @@ function buildSnap(lib, d) {
     rowsById.set(r.id, r);
     if (r.f === "g") games.push(r); else films.push(r);
   }
-  return { lib, ver: d.ver || d.finished, finished: d.finished, shelfAt: d.full || d.finished, films: merge(films, seenF), games, na: !!d.na };
+  return { lib, ver: d.ver || d.finished, finished: d.finished, shelfAt: d.full || d.finished, films: merge(films, seenF), games, na: noShelf(d) };
 }
 
 // Everyone asking for the same library shares one attempt; a failed attempt is remembered for 5 minutes so
@@ -713,10 +718,11 @@ async function openMine() {
     } catch {}
     if (!d) { missing.push(e.name || e.lib); return; }
     finished = Math.min(finished, d.finished); shelfAt = Math.min(shelfAt, d.full || d.finished);
-    const at = statusTimes(d);
+    const at = statusTimes(d), na = noShelf(d);
     for (const x of d.rows) {
       const r = fromRow(x, e.lib, d.sc, d.rec);
       r.at = at();
+      if (na) r.na = 1;
       r.rid = r.id; r.id = e.lib + "~" + r.id;
       rowsById.set(r.id, r);
       (r.f === "g" ? games : films).push(r);
@@ -812,7 +818,8 @@ function openCopy(lib) {
         // check for a newer copy on every open (a conditional request: usually a 304) and swap it in quietly
         if (Date.now() - cached.d.finished > REFRESH_AFTER)
           fetchStatic(lib).then(r => {
-            if (!r.d || r.d.finished <= cached.d.finished) return;
+            const ver = d => d.ver || d.finished;      // a repaired copy has a newer version but keeps the day it was read
+            if (!r.d || ver(r.d) <= ver(cached.d)) return;
             idbPut(lib, r.d);
             if (S.lib !== lib || SNAP?.lib !== lib) return;
             LATE = { lib, snap: buildSnap(lib, r.d) };

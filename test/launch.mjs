@@ -54,12 +54,12 @@ await test('live games carry platform and media type', () => {
 });
 await test('live filters exclude wrong years, low ratings, unavailable titles, and other consoles', () => {
   const code = app.slice(app.indexOf('function visible(rows)'), app.indexOf('async function liveReload()'));
-  const context = vm.createContext({ S: { fmt: 'all', y0: 1980, y1: 2000, minR: 7, onShelf: true } });
+  const context = vm.createContext({ S: { fmt: 'all', y0: 1980, y1: 2000, minR: 7, onShelf: true, genres: [] }, isTV: () => false });
   vm.runInContext(code, context);
   const good = { fy: 1990, r: 8, v: 1000, avail: true };
   const candidates = [good, { ...good, fy: 1979 }, { ...good, r: 6 }, { ...good, avail: false }, { ...good, v: 20 }];
   assert.equal(context.visible(candidates).length, 1);
-  context.S = { fmt: 'games', plat: 'PS5' };
+  context.S = { fmt: 'games', plat: 'PS5', genres: [] };
   assert.equal(context.visible([{ plat: 'PS5' }, { plat: 'Switch' }]).length, 1);
 });
 await test('an open page discovers a completed copy without replacing active browsing', async () => {
