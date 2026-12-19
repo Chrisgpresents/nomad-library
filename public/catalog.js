@@ -9,7 +9,7 @@ const SYSTEMS = [
   ["bibliocommons", /\.bibliocommons\.com/i],
   ["bklyn", /^https?:\/\/(discover|www)\.bklynlibrary\.org|^https?:\/\/bklynlibrary\.org/i],   // Brooklyn Public Library's own catalog
   ["enterprise", /\.sirsi\.net|\/client\/[a-z]{2}_[A-Z]{2}\b/i],   // before Aspen: Aspen's "/search/results" test matches Enterprise links too
-  ["aspen", /aspendiscovery\.org|[?&]browseCategory=|\/(Search\/Results|GroupedWork|Union\/Search|MyAccount\/Home)\b/i],
+  ["aspen", /aspendiscovery\.org|\.oslri\.net|[?&]browseCategory=|\/(Search\/Results|GroupedWork|Union\/Search|MyAccount\/Home)\b/i],
   ["vega", /iiivega\.com/i],
   ["encore", /\/iii\/encore/i],
   ["polaris", /polarislibrary\.com|\/polaris\//i],
@@ -134,6 +134,12 @@ export function readerId(cat) {
   let u; try { u = new URL(cat.url); } catch { return ""; }
   if (!/^https?:$/.test(u.protocol)) return "";
   const host = u.hostname.toLowerCase(), clean = id => id.replace(/[^a-z0-9._-]/g, "-");
+  if (cat.system === "aspen") {
+    // Only the Rhode Island consortium is copied. Its member hosts all serve the state catalog, so one copy covers
+    // every library there; every other Aspen host is walled (Cloudflare or Anubis), so it gets no id and no promise.
+    const h = u.hostname.toLowerCase().replace(/^www\./, "");
+    return oslriCopy && /(^|\.)oslri\.net$/.test(h) ? "aspen.catalog.oslri.net" : "";
+  }
   if (cat.system === "polaris") {
     const c = (u.searchParams.get("ctx") || "").toLowerCase();
     return clean("polaris." + host + (/^[0-9.]+$/.test(c) ? "_" + c.replace(/\./g, "-") : ""));
