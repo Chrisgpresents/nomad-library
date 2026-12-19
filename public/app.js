@@ -608,7 +608,8 @@ let SNAP = null, snapList = [], snapShown = 0, liveQ = false;
 // isbn and the real cover as upc.
 // Always the large picture (280x400): many catalogs link the 70x100 thumbnail (Phoenix, Scottsdale, Santa Cruz, Denver:
 // #37), which is a blur on a tile. Every one of 490 covers checked on 12.19.26 had both.
-const largeCover = u => /syndetics\.com\//i.test(u || "") ? u.replace(/\/[SM]C\.(?:GIF|JPG)/i, "/LC.JPG") : u;
+const largeCover = u => /syndetics\.com\//i.test(u || "") ? u.replace(/\/[SM]C\.(?:GIF|JPG)/i, "/LC.JPG") : /contentcafe\d*\.btol\.com\//i.test(u || "")
+  ? u.replace(/([?&])Return=T(?=&|$)/i, "$1Return=1") : u;   // Content Cafe: a 1x1 blank for "no cover" (the title card stays), not its "No image available" picture
 const coverUrl = (c, sc) => {
   if (!c || c[0] !== "~") return largeCover(c) || null;
   let [, isbn, upc, oclc] = c.split("~");
