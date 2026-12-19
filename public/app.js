@@ -15,7 +15,7 @@ const store = {
   set(v) { try { localStorage.setItem("nl", JSON.stringify(v)); } catch {} },
 };
 let S = Object.assign({ lib: null, libName: "", fmt: "all", shelf: "all", sort: "", onShelf: false, faves: {}, watch: null,
-  genres: [], coll: "", plat: "", y0: 0, y1: 0, minR: 0 }, store.get());
+  genres: [], coll: "", plat: "", y0: 0, y1: 0, minR: 0, k4: false }, store.get());
 if (!Array.isArray(S.genres)) S.genres = [];
 const paintTiles = () => document.documentElement.classList.toggle("bigtiles", !!S.big);   // a setting of this device (#84)
 paintTiles();
@@ -276,6 +276,7 @@ function absorb(into, r) {
   if (r.at && (!into.at || r.at < into.at)) into.at = r.at;
   into.fmts = [...new Set(into.eds.map(e => e.fmt))].sort().reverse().join(" + ");
   into.fs = (into.fs || into.f || "") + (r.f || "");
+  if (r.k4) into.k4 = true;
   if (!into.img && r.img) into.img = r.img;
   rowsById.set(r.id, into);
 }
@@ -613,10 +614,14 @@ const coverUrl = (c, sc) => {
 // Polaris opens a record only with pos=1 in the link ("title.aspx?cn=N" lands on the catalog's search page). Copies
 // made before 12.2.26 carry the old link, so it is completed here.
 const recLink = rec => rec && /\/search\/title\.aspx\?/i.test(rec) && !/[?&]pos=/.test(rec) ? rec.replace(/([?&])cn=/, "$1pos=1&cn=") : rec;
+// 4K Ultra HD: newer copies say so in the platform field; older ones only where the title still has the note (#20)
+const UHD = /\b4k\b(?! (?:digital |film )?(?:restor|remaster|scan))|\buhd\b|ultra[ -]?hd/i;
+const deent = s => /&#x?[0-9a-f]+;/i.test(s) ? s.replace(/&#x([0-9a-f]{1,5});/gi, (m, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d{1,6});/g, (m, n) => String.fromCodePoint(+n)) : s;
 function fromRow(x, lib, sc, rec) {
   rec = recLink(rec);
+  const k4 = x[3] === "b" && (x[10] === "4K" || UHD.test(x[1] + " " + x[2]));
   return {
-    id: x[0], title: x[1], sub: x[2], f: x[3], fmt: FMT_NAME[x[3]], disc: x[4] || null, img: coverUrl(x[5], sc),
+    id: x[0], title: deent(x[1]), sub: deent(x[2]), f: x[3], fmt: k4 ? "4K Blu-ray" : FMT_NAME[x[3]], ...(k4 ? { k4 } : {}), disc: x[4] || null, img: coverUrl(x[5], sc),
     avail: !!x[6], holds: x[7], genres: x[8] ? x[8].split(",") : [], tv: !!x[9], plat: x[10],
     r: x[11] || 0, v: x[12] || 0, imdb: x[13] || null, fy: x[14] || null,
     url: rec ? rec.replace("{id}", encodeURIComponent(x[0])) : `https://${lib}.bibliocommons.com/v2/record/${x[0]}`, n: +String(x[0]).replace(/\D+/g, "").slice(-9) || 0, lib, ...(sc ? { sc } : {}),
@@ -906,9 +911,10 @@ setInterval(checkPendingCopy, 120000);
 function snapFilter() {
   const words = queryWords($("#q").value);
   let L = S.fmt === "games" ? SNAP.games : SNAP.films;
-  const want = S.fmt === "br" ? "b" : S.fmt === "dvd" ? "d" : "";
+  const want = S.fmt === "br" ? "b" : S.fmt === "dvd" ? "d" : "", k4 = S.k4 && can4K();
   return L.filter(r => {
     if (want && !(r.fs || r.f).includes(want)) return false;
+    if (k4 && !r.k4) return false;
     if (S.fmt === "games") { if (!platMatch(r)) return false; }
     else if (!genreMatch(r)) return false;
     if (S.onShelf && !r.avail && !noAvail()) return false;
@@ -1000,13 +1006,16 @@ async function reload() {
 
 // ---- filters ---------------------------------------------------------------------
 
-const activeCount = () => S.genres.length + [S.coll, S.plat, S.y0 || S.y1, S.minR, S.onShelf].filter(Boolean).length;
+// the 4K switch is only offered where the library's copy names its 4K discs, and only counts there
+const can4K = () => S.fmt !== "games" && S.fmt !== "dvd" && !isGuest() && !!SNAP?.films && (SNAP.has4K ??= SNAP.films.some(r => r.k4));
+const activeCount = () => S.genres.length + [S.k4 && can4K(), S.coll, S.plat, S.y0 || S.y1, S.minR, S.onShelf].filter(Boolean).length;
 
 function paintActive() {
   const bits = [];
   const c = COLLECTIONS.find(x => x[0] === S.coll);
   if (S.fmt !== "games") for (const [k, l] of GENRES) if (S.genres.includes(k)) bits.push(["genre:" + k, l]);
   if (c) bits.push(["coll", c[1]]);
+  if (S.k4 && can4K()) bits.push(["k4", "4K Ultra HD"]);
   if (S.fmt === "games") for (const p of platsOn()) bits.push(["plat:" + p, p]);
   if (S.y0 || S.y1) bits.push(["years", `${S.y0 || YEAR_MIN} to ${S.y1 || YEAR_MAX}`]);
   if (S.minR) bits.push(["minR", `★ ${S.minR}+`]);
@@ -1022,6 +1031,7 @@ function clearFilter(k) {
   if (k.startsWith("genre:")) S.genres = S.genres.filter(g => g !== k.slice(6));
   if (k === "all" || k === "coll") S.coll = "";
   if (k === "all" || k === "plat") S.plat = "";
+  if (k === "all" || k === "k4") S.k4 = false;
   if (k.startsWith("plat:")) S.plat = platsOn().filter(p => p !== k.slice(5)).join("|");
   if (k === "all" || k === "years") { S.y0 = 0; S.y1 = 0; }
   if (k === "all" || k === "minR") S.minR = 0;
@@ -1059,6 +1069,7 @@ function openFilters() {
     ${games ? "" : `<h3>Rating</h3>
     <label class="range1">At least <output id="mro">${S.minR ? "★ " + S.minR : "any"}</output><input type="range" id="minR" min="0" max="9" step="0.5" value="${S.minR}"></label>`}
     ${noAvail() ? "" : `<label class="toggle big"><input type="checkbox" id="onShelfF" ${S.onShelf ? "checked" : ""}> On the shelf now</label>`}
+    ${can4K() ? `<label class="toggle big"><input type="checkbox" id="k4F" ${S.k4 ? "checked" : ""}> 4K Ultra HD only</label>` : ""}
     <label class="toggle big"><input type="checkbox" id="bigF" ${S.big ? "checked" : ""}> Bigger tiles</label>
     <div class="stack" style="margin-top:18px">
       <button class="btn" id="filtShow">Show ${filterCount() ? filterCount() + " " : ""}titles</button>
@@ -1099,10 +1110,11 @@ $("#filtBody").addEventListener("input", e => {
     S.y0 = a > YEAR_MIN ? a : 0; S.y1 = b < YEAR_MAX ? b : 0; filtChanged(false);
   } else if (t.id === "minR") { S.minR = +t.value; $("#mro").textContent = S.minR ? "★ " + S.minR : "any"; filtChanged(false); }
   else if (t.id === "bigF") { S.big = t.checked; store.set(S); paintTiles(); }
+  else if (t.id === "k4F") { S.k4 = t.checked; filtChanged(false); }
   else if (t.id === "onShelfF") { S.onShelf = t.checked; filtChanged(false); }
 });
 // closing Filters without changing anything keeps the titles already loaded (#54)
-const filterState = () => JSON.stringify([S.genres, S.coll, S.plat, S.y0, S.y1, S.minR, S.onShelf]);
+const filterState = () => JSON.stringify([S.genres, S.coll, S.plat, S.y0, S.y1, S.minR, S.onShelf, S.k4]);
 let filtersAtOpen = "";
 $("#filters").addEventListener("close", () => { if (filterState() === filtersAtOpen && !liveQ) return; liveQ = false; reload(); });
 $("#filtBtn").onclick = () => { filtersAtOpen = filterState(); openFilters(); };

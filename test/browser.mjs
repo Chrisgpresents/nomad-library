@@ -814,6 +814,25 @@ scenario("bigger tiles: about 4 a row, remembered on this device (#84)", async b
   ok(await perRow(p2) === 1 && await p2.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "one a row on a phone, no sideways scrolling");
 });
 
+scenario("4K Ultra HD discs are named, and can be picked on their own (#20)", async b => {
+  const rows = makeRows("alpha", 60).map((x, i) => { if (i % 2 && i < 12) x[10] = "4K"; return x; });     // 6 marked by the copier
+  rows[21][1] = "ALPHA Dune (4K Ultra HD)"; rows[23][2] = "4K restoration"; rows[25][1] = "Napping &#x59EB;";
+  const W = world({ snap: { alpha: { body: snapBody(rows) }, beta: { body: snapBody(makeRows("beta", 60)) } } });
+  const { page } = await newPage(b, W);
+  await page.goto(`https://${HOST}/?lib=alpha`, { waitUntil: "domcontentloaded" });
+  await waitCards(page, 12);
+  await page.click("#filtBtn"); await sleep(200); await page.click("#k4F"); await page.click("#filtShow"); await sleep(400);
+  ok(/^7 titles/.test(await status(page)), `6 marked and 1 named in its title (${await status(page)})`);
+  ok((await page.$$eval("#grid .card .meta", e => e.every(x => /4K Blu-ray/.test(x.textContent)))), "each card says 4K Blu-ray");
+  await page.click('#active [data-clear="k4"]'); await sleep(300);
+  ok(/^60 titles/.test(await status(page)), "the chip takes it off again");
+  ok((await titles(page)).join(" ").includes("Napping \u59EB") , "coded letters in a title are shown as letters");
+  const { page: p2 } = await newPage(b, W);
+  await p2.goto(`https://${HOST}/?lib=beta`, { waitUntil: "domcontentloaded" }); await waitCards(p2, 12);
+  await p2.click("#filtBtn"); await sleep(200);
+  ok(!(await p2.$("#k4F")), "not offered where the catalog doesn't name them");
+});
+
 scenario("finding your library: paste any catalog link or website, no second paste", async b => {
   const W = world({ websites: { "spl.org": "seattle" }, libs: [["seattle", "The Seattle Public Library"], ["alpha", "Alpha Public Library"]], snap: { seattle: { body: snapBody(makeRows("seattle", 800)) } },
     pages: { "pottstownlibrary.org": `<title>Home | Pottstown Regional Public Library</title><a href="https://mclinc.polarislibrary.com/polaris/logon.aspx?ctx=1.1033.0.0.1">Catalog</a>`,
