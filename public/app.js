@@ -17,6 +17,8 @@ const store = {
 let S = Object.assign({ lib: null, libName: "", fmt: "all", shelf: "all", sort: "", onShelf: false, faves: {}, watch: null,
   genres: [], coll: "", plat: "", y0: 0, y1: 0, minR: 0 }, store.get());
 if (!Array.isArray(S.genres)) S.genres = [];
+const paintTiles = () => document.documentElement.classList.toggle("bigtiles", !!S.big);   // a setting of this device (#84)
+paintTiles();
 delete S.ages;                            // the age-rating filter (11.1.26) was taken back out
 if ("genre" in S) {                       // saved before genres could be combined
   if (S.genre && !S.genres.length) S.genres = [S.genre];
@@ -212,7 +214,7 @@ const loadAlt = () => altP ||= fetch("/ix/covers.json").then(x => x.ok ? x.json(
 const altClient = r => (/^https:\/\/secure\.syndetics\.com\//.test(r.img || "") && r.img.match(/[?&]client=([^&]+)/)?.[1]) || (r.sc ? encodeURIComponent(r.sc) : "");
 const canAlt = r => !!r.imdb && r.f !== "g" && !isGuest() && !isTV(r) && !!altClient(r);
 const altUrls = r => (ALT?.[String(r.imdb).replace(/^tt0*/, "")] || "").split(",").filter(n => n && !(r.img || "").includes(n)).map(n => /^\d{9}[\dX]$|^97[89]/.test(n)
-  ? `https://secure.syndetics.com/index.aspx?isbn=${n}/MC.GIF&client=${altClient(r)}&type=xw12&oclc=&upc=` : `https://secure.syndetics.com/index.aspx?isbn=/MC.GIF&client=${altClient(r)}&type=xw12&oclc=&upc=${n}`);
+  ? `https://secure.syndetics.com/index.aspx?isbn=${n}/LC.JPG&client=${altClient(r)}&type=xw12&oclc=&upc=` : `https://secure.syndetics.com/index.aspx?isbn=/LC.JPG&client=${altClient(r)}&type=xw12&oclc=&upc=${n}`);
 window.coverGot = i => {
   if (i.naturalWidth < 20 || isStandIn(i)) return coverBad(i);
   i.parentNode.classList.add("got");
@@ -242,7 +244,7 @@ function coverHTML(r, lazy) {
   // a title the catalog gave no picture for at all starts with the film's usual disc, once the list of those is here
   const alt = r.img ? "" : canAlt(r) && ALT ? altUrls(r)[0] || "" : "";
   if (!r.img && !alt) return card;
-  return card + `<img${lazy ? ' loading="lazy"' : ""} data-rec="${esc(r.id)}"${alt ? ' data-alt="1"' : ""} src="${esc(r.img || alt)}" alt="" onload="coverGot(this)" onerror="coverBad(this)">`;
+  return card + `<img${lazy ? ' loading="lazy"' : ""} data-rec="${esc(r.id)}"${alt ? ' data-alt="1"' : ""} src="${esc(largeCover(r.img) || alt)}" alt="" onload="coverGot(this)" onerror="coverBad(this)">`;
 }
 function cardHTML(r) {
   const rating = badgeHTML(r);
@@ -599,11 +601,14 @@ let SNAP = null, snapList = [], snapShown = 0, liveQ = false;
 // [id, title, sub, fmt, discYear, cover, onShelf, holds, genres, tv, platform, rating, votes, imdb, filmYear]
 // A 12-digit number in the isbn slot is a disc's UPC (some catalogs file it there): Syndetics answers a blank for it as
 // isbn and the real cover as upc.
+// Always the large picture (280x400): many catalogs link the 70x100 thumbnail (Phoenix, Scottsdale, Santa Cruz, Denver:
+// #37), which is a blur on a tile. Every one of 490 covers checked on 12.19.26 had both.
+const largeCover = u => /syndetics\.com\//i.test(u || "") ? u.replace(/\/[SM]C\.(?:GIF|JPG)/i, "/LC.JPG") : u;
 const coverUrl = (c, sc) => {
-  if (!c || c[0] !== "~") return c || null;
+  if (!c || c[0] !== "~") return largeCover(c) || null;
   let [, isbn, upc, oclc] = c.split("~");
   if (isbn && !/^(\d{9}[\dX]|\d{13})$/i.test(isbn)) { upc ||= isbn; isbn = ""; }
-  return `https://secure.syndetics.com/index.aspx?isbn=${isbn}/MC.GIF&client=${encodeURIComponent(sc)}&type=xw12&oclc=${oclc}&upc=${upc}`;
+  return `https://secure.syndetics.com/index.aspx?isbn=${isbn}/LC.JPG&client=${encodeURIComponent(sc)}&type=xw12&oclc=${oclc}&upc=${upc}`;
 };
 // Polaris opens a record only with pos=1 in the link ("title.aspx?cn=N" lands on the catalog's search page). Copies
 // made before 12.2.26 carry the old link, so it is completed here.
@@ -1054,6 +1059,7 @@ function openFilters() {
     ${games ? "" : `<h3>Rating</h3>
     <label class="range1">At least <output id="mro">${S.minR ? "★ " + S.minR : "any"}</output><input type="range" id="minR" min="0" max="9" step="0.5" value="${S.minR}"></label>`}
     ${noAvail() ? "" : `<label class="toggle big"><input type="checkbox" id="onShelfF" ${S.onShelf ? "checked" : ""}> On the shelf now</label>`}
+    <label class="toggle big"><input type="checkbox" id="bigF" ${S.big ? "checked" : ""}> Bigger tiles</label>
     <div class="stack" style="margin-top:18px">
       <button class="btn" id="filtShow">Show ${filterCount() ? filterCount() + " " : ""}titles</button>
       <button class="link" id="filtClear" style="justify-self:center">Clear all</button>
@@ -1092,6 +1098,7 @@ $("#filtBody").addEventListener("input", e => {
     $("#y0o").textContent = a; $("#y1o").textContent = b;
     S.y0 = a > YEAR_MIN ? a : 0; S.y1 = b < YEAR_MAX ? b : 0; filtChanged(false);
   } else if (t.id === "minR") { S.minR = +t.value; $("#mro").textContent = S.minR ? "★ " + S.minR : "any"; filtChanged(false); }
+  else if (t.id === "bigF") { S.big = t.checked; store.set(S); paintTiles(); }
   else if (t.id === "onShelfF") { S.onShelf = t.checked; filtChanged(false); }
 });
 // closing Filters without changing anything keeps the titles already loaded (#54)

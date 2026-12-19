@@ -102,7 +102,11 @@ select { padding: 8px 10px; border: 1.5px solid var(--rule); border-radius: var(
 
 /* grid */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 22px 16px; }
+.bigtiles .grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 28px 22px; }
+.bigtiles .ttl { font-size: 18px; } .bigtiles .meta { font-size: 15px; } .bigtiles .avail { font-size: 14px; }
+.bigtiles .badge { font-size: 15px; } .bigtiles .cover .noimg b { font-size: 20px; } .bigtiles .cover .noimg i { font-size: 15px; }
 @media (max-width: 480px) { .grid { grid-template-columns: repeat(2, 1fr); gap: 18px 12px; } }
+@media (max-width: 480px) { .bigtiles .grid { grid-template-columns: 1fr; } }
 .card { background: none; border: 0; padding: 0; text-align: left; display: flex; flex-direction: column; gap: 6px; position: relative; }
 .cover { aspect-ratio: 2/3; width: 100%; border-radius: var(--r); background: var(--card); border: 1px solid var(--rule); overflow: hidden; position: relative; box-shadow: var(--shadow); }
 .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }

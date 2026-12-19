@@ -796,6 +796,24 @@ scenario("games: several consoles at once, one chip each (#78)", async b => {
   ok(/^10 games/.test(await status(page)), `removing one keeps the other (${await status(page)})`);
 });
 
+scenario("bigger tiles: about 4 a row, remembered on this device (#84)", async b => {
+  const W = world({ snap: { alpha: { body: snapBody(makeRows("alpha", 60)) } } });
+  const { page, context } = await newPage(b, W);
+  await page.goto(`https://${HOST}/?lib=alpha`, { waitUntil: "domcontentloaded" });
+  await waitCards(page, 12);
+  const perRow = p => p.$eval("#grid", e => getComputedStyle(e).gridTemplateColumns.split(" ").length);
+  const before = await perRow(page);
+  await page.click("#filtBtn"); await sleep(200);
+  await page.click("#bigF"); await page.click("#filtShow"); await sleep(300);
+  const after = await perRow(page);
+  ok(before === 7 && after === 4, `${before} a row, then ${after}`);
+  const { page: p2 } = await newPage(b, W, { ctx: context });
+  await p2.goto(`https://${HOST}/?lib=alpha`, { waitUntil: "domcontentloaded" }); await waitCards(p2, 12);
+  ok(await perRow(p2) === 4, "still bigger on the next visit");
+  await p2.setViewport({ width: 390, height: 844 }); await sleep(200);
+  ok(await perRow(p2) === 1 && await p2.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "one a row on a phone, no sideways scrolling");
+});
+
 scenario("finding your library: paste any catalog link or website, no second paste", async b => {
   const W = world({ websites: { "spl.org": "seattle" }, libs: [["seattle", "The Seattle Public Library"], ["alpha", "Alpha Public Library"]], snap: { seattle: { body: snapBody(makeRows("seattle", 800)) } },
     pages: { "pottstownlibrary.org": `<title>Home | Pottstown Regional Public Library</title><a href="https://mclinc.polarislibrary.com/polaris/logon.aspx?ctx=1.1033.0.0.1">Catalog</a>`,
