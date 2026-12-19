@@ -6,7 +6,8 @@
 import { json, slugFrom, libraryInfo, gw, SLUG_RE } from "../../lib/core.js";
 import { readCatalogLink, catalogSystem, nameFromHost, looksLikeCatalog } from "../../public/catalog.js";
 
-const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+// Our own name, never a browser's: the For library staff page promises every request carries it.
+const UA = "NomadLibrary/1.0 (+https://library.nomadovernormal.com/for-libraries)";
 const NOPE = "We can't show that library yet.";
 
 // Websites we already know belong to a BiblioCommons library, for homepages that hide their catalog from programs.
