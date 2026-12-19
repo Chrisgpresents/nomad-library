@@ -204,11 +204,45 @@ const showTitle = t => String(t || "").replace(FMT_TAG, "").replace(/[\s.:;,/=-]
 // Stand-in pictures some catalogs send instead of "no cover" (shown as if they were the cover): Evergreen's jacket
 // service answers a 180x280 placeholder (NC Cardinal's red bird) with a 404 that browsers still draw.
 window.isStandIn = i => /\/opac\/extras\/ac\/jacket\//.test(i.src) && i.naturalWidth === 180 && i.naturalHeight === 280;
+// No picture for this very disc (new or rare pressings)? Ask the same library's own cover service for the disc of that
+// film most libraries hold (ix/covers.json: IMDb number -> 1 or 2 disc numbers, fetched the first time one is needed).
+// Not for TV, where each season has its own cover, and not for libraries without a cover service.
+let ALT = null, altP = null;
+const loadAlt = () => altP ||= fetch("/ix/covers.json").then(x => x.ok ? x.json() : {}).catch(() => ({})).then(d => { ALT = d; });
+const altClient = r => (/^https:\/\/secure\.syndetics\.com\//.test(r.img || "") && r.img.match(/[?&]client=([^&]+)/)?.[1]) || (r.sc ? encodeURIComponent(r.sc) : "");
+const canAlt = r => !!r.imdb && r.f !== "g" && !isGuest() && !isTV(r) && !!altClient(r);
+const altUrls = r => (ALT?.[String(r.imdb).replace(/^tt0*/, "")] || "").split(",").filter(n => n && !(r.img || "").includes(n)).map(n => /^\d{9}[\dX]$|^97[89]/.test(n)
+  ? `https://secure.syndetics.com/index.aspx?isbn=${n}/MC.GIF&client=${altClient(r)}&type=xw12&oclc=&upc=` : `https://secure.syndetics.com/index.aspx?isbn=/MC.GIF&client=${altClient(r)}&type=xw12&oclc=&upc=${n}`);
+window.coverGot = i => {
+  if (i.naturalWidth < 20 || isStandIn(i)) return coverBad(i);
+  i.parentNode.classList.add("got");
+  if (i.dataset.alt) { const r = rowsById.get(i.dataset.rec); if (r) r.img = i.src; }   // the movie page then shows it at once
+};
+window.coverBad = async i => {
+  const r = rowsById.get(i.dataset.rec), box = i.parentNode, n = +i.dataset.alt || 0;
+  if (r && n < 2 && canAlt(r)) {
+    if (!ALT) await loadAlt();
+    const next = altUrls(r)[n];
+    if (next && i.isConnected) { i.dataset.alt = n + 1; i.src = next; return; }
+  }
+  box?.classList.add("none"); i.remove();
+};
+// cards drawn before the list arrived, for titles with no cover link of their own
+function fillCovers() {
+  for (const box of document.querySelectorAll("#grid .cover")) {
+    const r = rowsById.get(box.dataset.open);
+    if (!r || r.img || box.querySelector("img") || !canAlt(r) || !altUrls(r).length) continue;
+    const t = document.createElement("template"); t.innerHTML = coverHTML(r, true);
+    box.classList.add("ld"); box.querySelector(".noimg").replaceWith(t.content);
+  }
+}
 function coverHTML(r, lazy) {
   const meta = r.f === "g" ? (r.plat || r.disc || "") : [isGuest() ? "" : r.fmts || r.fmt, filmYear(r)].filter(Boolean).join(" · ");
   const card = `<span class="noimg"><b>${esc(showTitle(r.title))}</b>${r.tv && r.sub ? `<small>${esc(tvSub(r.sub))}</small>` : ""}${meta ? `<i>${esc(meta)}</i>` : ""}</span>`;
-  if (!r.img) return card;
-  return card + `<img${lazy ? ' loading="lazy"' : ""} src="${esc(r.img)}" alt="" onload="if(this.naturalWidth<20||isStandIn(this))this.onerror();else this.parentNode.classList.add('got')" onerror="this.parentNode.classList.add('none');this.remove()">`;
+  // a title the catalog gave no picture for at all starts with the film's usual disc, once the list of those is here
+  const alt = r.img ? "" : canAlt(r) && ALT ? altUrls(r)[0] || "" : "";
+  if (!r.img && !alt) return card;
+  return card + `<img${lazy ? ' loading="lazy"' : ""} data-rec="${esc(r.id)}"${alt ? ' data-alt="1"' : ""} src="${esc(r.img || alt)}" alt="" onload="coverGot(this)" onerror="coverBad(this)">`;
 }
 function cardHTML(r) {
   const rating = badgeHTML(r);
@@ -217,7 +251,7 @@ function cardHTML(r) {
   const av = noAvail() || unknownShelf(r) ? "" : r.avail ? `<span class="avail in">On the shelf${where.length > 1 ? ` at ${where.length} libraries` : where.length ? ` at ${esc(shortName(libNameOf(where[0])))}` : ""}</span>`
     : `<span class="avail out">All out${r.holds ? ` · ${r.holds} hold${r.holds > 1 ? "s" : ""}` : ""}</span>`;
   return `<div class="card" data-id="${esc(r.id)}">
-    <button class="cover${r.img ? " ld" : ""}" data-open="${esc(r.id)}" aria-label="${esc(showTitle(r.title))}">${cover}${rating}</button>
+    <button class="cover${cover.includes("<img") ? " ld" : ""}" data-open="${esc(r.id)}" aria-label="${esc(showTitle(r.title))}">${cover}${rating}</button>
     <button class="heart" data-fav="${esc(r.id)}" aria-pressed="${isFav(r)}" aria-label="Favorite">${isFav(r) ? "♥" : "♡"}</button>
     <div class="ttl">${esc(showTitle(r.title))}${r.tv && r.sub ? `<span class="tsub">${esc(tvSub(r.sub))}</span>` : ""}</div>
     <div class="meta">${r.f === "g" ? esc(r.plat || r.disc || "") : esc(filmYear(r))}${isGuest() ? "" : ` · ${esc(r.fmts || r.fmt)}`}</div>
@@ -576,7 +610,7 @@ function fromRow(x, lib, sc, rec) {
     id: x[0], title: x[1], sub: x[2], f: x[3], fmt: FMT_NAME[x[3]], disc: x[4] || null, img: coverUrl(x[5], sc),
     avail: !!x[6], holds: x[7], genres: x[8] ? x[8].split(",") : [], tv: !!x[9], plat: x[10],
     r: x[11] || 0, v: x[12] || 0, imdb: x[13] || null, fy: x[14] || null,
-    url: rec ? rec.replace("{id}", encodeURIComponent(x[0])) : `https://${lib}.bibliocommons.com/v2/record/${x[0]}`, n: +String(x[0]).replace(/\D+/g, "").slice(-9) || 0, lib,
+    url: rec ? rec.replace("{id}", encodeURIComponent(x[0])) : `https://${lib}.bibliocommons.com/v2/record/${x[0]}`, n: +String(x[0]).replace(/\D+/g, "").slice(-9) || 0, lib, ...(sc ? { sc } : {}),
   };
 }
 
@@ -696,6 +730,7 @@ function buildSnap(lib, d) {
     rowsById.set(r.id, r);
     if (r.f === "g") games.push(r); else films.push(r);
   }
+  if (d.sc && films.some(r => !r.img && r.imdb)) loadAlt().then(fillCovers);
   return { lib, ver: d.ver || d.finished, finished: d.finished, shelfAt: d.full || d.finished, films: merge(films, seenF), games, na: noShelf(d) };
 }
 

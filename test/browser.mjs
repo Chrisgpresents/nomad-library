@@ -129,6 +129,8 @@ async function newPage(browser, W, { ctx, seedState, idbBroken, viewport, askEma
         if (f.abort) return req.abort("connectionfailed").catch(() => {});
         return done(f.status || 200, f.body ?? Buffer.alloc(0), f.type || "application/gzip");
       }
+      if (u.hostname.includes("syndetics") && W.pics) { W.coverReqs.push(u.search); if (W.pics.some(n => u.search.includes(n))) return done(200, fs.readFileSync(path.join(PUBLIC, "icons/icon-192.png")), "image/png"); }
+      if (u.pathname === "/ix/covers.json") { W.altReqs = (W.altReqs || 0) + 1; return done(200, JSON.stringify(W.alt || {})); }
       if (u.hostname !== HOST) return u.pathname.match(/\.(gif|jpe?g|png)$/i) || u.hostname.includes("syndetics") ? done(200, GIF, "image/gif") : done(204, "");
       W.reqs.push(u.pathname);
       if (u.pathname.startsWith("/api/")) {
@@ -752,6 +754,28 @@ scenario("a Vega catalog: not copied yet = popular shelf + one copy request, the
   ok((await p4.$$("#grid .avail")).length === 0, "not one title on the shelf in the whole copy: no 'All out' labels (#110)");
   await p4.click("#grid .card .cover"); await sleep(400);
   ok(!/All checked out|all out/.test(await p4.$eval("#detailBody", e => e.textContent)), "and the movie page doesn't say checked out");
+});
+
+scenario("a disc without a picture shows the film's usual disc from the same library's cover service", async b => {
+  const rows = makeRows("alpha", 40).map((x, i) => { x[5] = `~~8000000000${String(i).padStart(2, "0")}~`; x[8] = "drama"; x[9] = 0; return x; });
+  rows[39][5] = ""; rows[38][9] = 1; rows[37][13] = ""; rows[36][5] = "~~777777777777~";
+  const W = world({ snap: { alpha: { body: zlib.gzipSync(JSON.stringify({ ver: Date.now(), finished: Date.now(), total: 40, sc: "alphacl", rows })) } },
+    pics: ["777777777777", "111111111111"], coverReqs: [], alt: Object.fromEntries(rows.map((x, i) => [String(1000000 + i), i === 35 ? "999999999999,111111111111" : i === 34 ? "999999999999,888888888888" : "111111111111"])) });
+  const { page } = await newPage(b, W);
+  await page.goto(`https://${HOST}/?lib=alpha`, { waitUntil: "domcontentloaded" });
+  await waitCards(page, 30); await sleep(1200);
+  const box = i => page.$eval(`#grid .card[data-id="SalphaC${i}"] .cover`, e => [e.className.replace("cover", "").trim(), e.querySelector("img")?.src || ""]);
+  const own = await box(36), noImg = await box(39), tv = await box(38), noFilm = await box(37), second = await box(35), never = await box(34);
+  ok(/got/.test(own[0]) && own[1].includes("777777777777"), "a disc with its own picture keeps it");
+  ok(/got/.test(noImg[0]) && noImg[1].includes("111111111111") && noImg[1].includes("client=alphacl"), `no cover link at all: the usual disc, asked with the library's own account (${noImg[1].slice(-90)})`);
+  ok(/got/.test(second[0]) && second[1].includes("111111111111"), "the second number is tried when the first has no picture");
+  ok(/none/.test(never[0]) && !never[1], "no picture anywhere: the title card stays");
+  ok(!tv[1], "TV seasons don't borrow a cover"); ok(!noFilm[1], "a title we couldn't match to a film doesn't either");
+  ok(W.altReqs === 1, `the list of numbers is fetched once (${W.altReqs})`);
+  ok(W.coverReqs.every(q => /client=alphacl/.test(q)), "every picture was asked with this library's account");
+  await page.click('#grid .card[data-id="SalphaC35"] .cover'); await sleep(500);
+  ok((await page.$eval("#detailBody .cover", e => e.className + (e.querySelector("img")?.src || ""))).includes("111111111111"), "the movie page shows the same picture");
+  ok(page.errors.length === 0, `no page errors ${page.errors.slice(0, 1)}`);
 });
 
 scenario("finding your library: paste any catalog link or website, no second paste", async b => {
