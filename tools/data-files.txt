@@ -1260,3 +1260,4 @@ ix/zw.json
 ix/zy.json
 ix/zz.json
 shelf.json
+ix/covers.json
