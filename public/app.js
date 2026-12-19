@@ -164,6 +164,10 @@ const libKey = e => e.lib === GUEST ? "shelf:" + (e.guest?.catalog?.host || e.gu
 const readableLibs = () => S.libs.filter(e => e.lib !== GUEST);
 const guestLibs = () => S.libs.filter(e => e.lib === GUEST && e.guest?.catalog?.url);
 const shortName = n => String(n || "").replace(/^the\s+/i, "").replace(/\s+(public|county|free|city|regional|district|area)?\s*(public\s+)?library.*$/i, "").trim() || n;
+// a library opened from a shared link has no name yet: its copy may carry one, else its address without the plumbing
+const hostName = lib => { if (!isReaderLib(lib)) return lib || ""; const h = lib.slice(lib.indexOf(".") + 1).split("_")[0];
+  const v = h.match(/^(?:catalog\.)?([a-z0-9-]+)\.(?:[a-z0-9]+\.iiivega\.com|ent\.sirsi\.net|ent\.sirsidynix\.net(?:\.\w+)?|polarislibrary\.com|tlcdelivers\.com|booksys\.net|biblionix\.com|bywatersolutions\.com|spydus\.com|iii\.com)$/);
+  return v ? v[1] : h.replace(/^(?:www\d?|catalog(?:ue)?|search|pac|polaris|library|opac|ls2pac|encore|discover)\.(?=[^.]+\.)/, ""); };
 const libUrlOf = lib => S.libs.find(e => e.lib === lib)?.url || (lib === S.lib ? S.libUrl : "") || "";
 const libNameOf = lib => S.libs.find(e => e.lib === lib)?.name || (lib === S.lib ? S.libName : lib);
 // The library being shown joins the saved list (Seattle's "try it" demo never does).
@@ -744,6 +748,7 @@ function buildSnap(lib, d) {
     rowsById.set(r.id, r);
     if (r.f === "g") games.push(r); else films.push(r);
   }
+  if (d.name && lib === S.lib && !S.libName) { S.libName = d.name; $("#libBtn").textContent = d.name; rememberLib(); }
   if (d.sc && films.some(r => !r.img && r.imdb)) loadAlt().then(fillCovers);
   return { lib, ver: d.ver || d.finished, finished: d.finished, shelfAt: d.full || d.finished, films: merge(films, seenF), games, na: noShelf(d) };
 }
@@ -1855,7 +1860,7 @@ function showHome(fromPop) {
   $("#libBtn").hidden = true;   // the home page has its own "Back to" button
   if (S.lib) loadSnap();
   $("#resume").hidden = !S.lib;
-  if (S.lib) $("#resume").textContent = `Back to ${isMine() ? "all my libraries" : S.libName || (isGuest() ? "your library" : S.lib)}`;
+  if (S.lib) $("#resume").textContent = `Back to ${isMine() ? "all my libraries" : S.libName || (isGuest() ? "your library" : hostName(S.lib))}`;
   $("#pickInput").value = ""; $("#pickErr").textContent = "";
   window.scrollTo(0, 0);
   paintCopyToast();
@@ -1877,7 +1882,7 @@ function boot(fromPop) {
   counts();
   if (!S.lib) { showHome(); $("#libBtn").hidden = true; return; }
   $("#pick").hidden = true; $("#shelf").hidden = false;
-  $("#libBtn").hidden = false; $("#libBtn").textContent = isMine() ? "All my libraries" : S.libName || (isGuest() ? "Your library" : S.lib);
+  $("#libBtn").hidden = false; $("#libBtn").textContent = isMine() ? "All my libraries" : S.libName || (isGuest() ? "Your library" : hostName(S.lib));
   paintControls(); setTab("browse"); reload();
   if (isGuest()) upgradeGuest();
   maybeAskUpdates();

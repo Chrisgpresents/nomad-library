@@ -850,6 +850,15 @@ scenario("download favorites as a spreadsheet (#47)", async b => {
   ok(lines.some(l => l.includes(",'=SUM(1)")), "a title that looks like a formula stays text");
 });
 
+scenario("a shared link shows a library name, not our id", async b => {
+  const body = name => ({ body: zlib.gzipSync(JSON.stringify({ ver: 1, finished: Date.now(), total: 60, sc: "", rec: "https://x/{id}", sys: "vega", ...(name ? { name } : {}), rows: makeRows("v", 60) })) });
+  const W = world({ snap: { "vega.sdpl.na5.iiivega.com": body("San Diego Public Library"), "polaris.catalog.phoenixpubliclibrary.org": body(""), "vega.acpl.na4.iiivega.com": body("") } });
+  const btn = async lib => { const { page } = await newPage(b, W); await page.goto(`https://${HOST}/?lib=${lib}`, { waitUntil: "domcontentloaded" }); await waitCards(page, 12); await sleep(200); return page.$eval("#libBtn", e => e.textContent); };
+  ok(await btn("vega.sdpl.na5.iiivega.com") === "San Diego Public Library", "the name its copy carries");
+  const p = await btn("polaris.catalog.phoenixpubliclibrary.org"), v = await btn("vega.acpl.na4.iiivega.com");
+  ok(p === "phoenixpubliclibrary.org" && v === "acpl", `else its short address (${p}, ${v})`);
+});
+
 scenario("finding your library: paste any catalog link or website, no second paste", async b => {
   const W = world({ websites: { "spl.org": "seattle" }, libs: [["seattle", "The Seattle Public Library"], ["alpha", "Alpha Public Library"]], snap: { seattle: { body: snapBody(makeRows("seattle", 800)) } },
     pages: { "pottstownlibrary.org": `<title>Home | Pottstown Regional Public Library</title><a href="https://mclinc.polarislibrary.com/polaris/logon.aspx?ctx=1.1033.0.0.1">Catalog</a>`,
