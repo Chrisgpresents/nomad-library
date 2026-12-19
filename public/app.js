@@ -163,7 +163,7 @@ const unknownShelf = r => !r.avail && (r.eds || [r]).some(e => e.na);
 const libKey = e => e.lib === GUEST ? "shelf:" + (e.guest?.catalog?.host || e.guest?.host || e.name || "") : e.lib;
 const readableLibs = () => S.libs.filter(e => e.lib !== GUEST);
 const guestLibs = () => S.libs.filter(e => e.lib === GUEST && e.guest?.catalog?.url);
-const shortName = n => String(n || "").replace(/^the\s+/i, "").replace(/\s+(public|county|free|city|regional|district|area)?\s*(public\s+)?library.*$/i, "").trim() || n;
+const shortName = n => /^your library$/i.test(n || "") ? n : String(n || "").replace(/^the\s+/i, "").replace(/\s+(public|county|free|city|regional|district|area)?\s*(public\s+)?library.*$/i, "").trim() || n;
 // a library opened from a shared link has no name yet: its copy may carry one, else its address without the plumbing
 const hostName = lib => { if (!isReaderLib(lib)) return lib || ""; const h = lib.slice(lib.indexOf(".") + 1).split("_")[0];
   const v = h.match(/^(?:catalog\.)?([a-z0-9-]+)\.(?:[a-z0-9]+\.iiivega\.com|ent\.sirsi\.net|ent\.sirsidynix\.net(?:\.\w+)?|polarislibrary\.com|tlcdelivers\.com|booksys\.net|biblionix\.com|bywatersolutions\.com|spydus\.com|iii\.com)$/);
