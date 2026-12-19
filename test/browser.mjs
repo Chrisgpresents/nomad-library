@@ -833,6 +833,23 @@ scenario("4K Ultra HD discs are named, and can be picked on their own (#20)", as
   ok(!(await p2.$("#k4F")), "not offered where the catalog doesn't name them");
 });
 
+scenario("download favorites as a spreadsheet (#47)", async b => {
+  const rows = makeRows("alpha", 60); rows[59][1] = 'Say "Hi", Dune'; rows[58][1] = "=SUM(1)";
+  const W = world({ snap: { alpha: { body: snapBody(rows) } } });
+  const { page } = await newPage(b, W);
+  await page.goto(`https://${HOST}/?lib=alpha`, { waitUntil: "domcontentloaded" });
+  await waitCards(page, 12);
+  for (const i of [59, 58]) { await page.click(`#grid .card[data-id="SalphaC${i}"] .heart`); await sleep(80); }
+  await page.evaluate(() => { URL.createObjectURL = x => { window.__csv = x.text(); return "blob:x"; }; HTMLAnchorElement.prototype.click = function () { window.__name = this.download; }; document.querySelector('[data-tab="faves"], #tabFaves, nav button:nth-child(2)')?.click(); });
+  await sleep(300);
+  await page.evaluate(() => document.querySelector('[data-csv="faves"]').dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  const csv = await page.evaluate(() => window.__csv), name = await page.evaluate(() => window.__name);
+  const lines = csv.replace(/^\ufeff/, "").trim().split("\r\n");
+  ok(name === "nomad-library-favorites.csv" && lines[0] === "imdbID,Title,Year,Format,Library,Link", `${name}: ${lines[0]}`);
+  ok(lines.length === 3 && lines.some(l => l.includes('"Say ""Hi"", Dune"')), "2 titles, quotes and commas kept whole");
+  ok(lines.some(l => l.includes(",'=SUM(1)")), "a title that looks like a formula stays text");
+});
+
 scenario("finding your library: paste any catalog link or website, no second paste", async b => {
   const W = world({ websites: { "spl.org": "seattle" }, libs: [["seattle", "The Seattle Public Library"], ["alpha", "Alpha Public Library"]], snap: { seattle: { body: snapBody(makeRows("seattle", 800)) } },
     pages: { "pottstownlibrary.org": `<title>Home | Pottstown Regional Public Library</title><a href="https://mclinc.polarislibrary.com/polaris/logon.aspx?ctx=1.1033.0.0.1">Catalog</a>`,

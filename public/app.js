@@ -1143,10 +1143,25 @@ function showFaves() {
   const rows = Object.values(S.faves).filter(favHere).sort((a, b) => b.added - a.added);
   remember(rows);
   $("#favGrid").innerHTML = rows.map(cardHTML).join("");
-  $("#favStatus").textContent = rows.length
-    ? `${rows.length} saved. Availability is from when you saved it, so tap one to check the library.`
+  $("#favStatus").innerHTML = rows.length
+    ? `${rows.length} saved. Availability is from when you saved it, so tap one to check the library. <button class="link" data-csv="faves">Download the list</button>`
     : "Tap the heart on any movie to save it here.";
 }
+
+// A spreadsheet file (CSV) of favorites, or of the watchlist titles the library has (#47). Letterboxd's and IMDb's
+// importers read the first 3 columns and skip the rest. Made on this device, nothing is sent anywhere.
+function csvOf(rows) {
+  const cell = v => { v = String(v ?? ""); if (/^[=+@\t]/.test(v)) v = "'" + v; return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+  const line = r => [r.imdb || "", showTitle(r.title) + (r.sub ? ": " + r.sub : ""), filmYear(r), r.f === "g" ? ["Game", r.plat].filter(Boolean).join(" ") : r.fmts || r.fmt || "", r.lib ? libNameOf(r.lib) : "", r.url || ""];
+  return "\ufeff" + [["imdbID", "Title", "Year", "Format", "Library", "Link"], ...rows.map(line)].map(l => l.map(cell).join(",")).join("\r\n") + "\r\n";
+}
+let watchHave = [];
+function downloadCSV(kind) {
+  const rows = kind === "faves" ? Object.values(S.faves).filter(favHere).sort((a, b) => b.added - a.added) : watchHave;
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([csvOf(rows)], { type: "text/csv;charset=utf-8" })), download: kind === "faves" ? "nomad-library-favorites.csv" : "nomad-library-watchlist.csv" });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+document.addEventListener("click", e => { const b = e.target.closest?.("[data-csv]"); if (b) downloadCSV(b.dataset.csv); });
 
 function parseCSV(text) {
   const rows = []; let row = [], f = "", q = false;
@@ -1321,7 +1336,8 @@ async function showWatch() {
   }
   await rate(remember(have));
   $("#wlGrid").innerHTML = have.map(cardHTML).join("");
-  $("#wlStatus").textContent = `${have.length} of ${m.length} from your ${S.watch.source} watchlist are at ${isMine() ? "your libraries" : S.libName}.`;
+  watchHave = have;
+  $("#wlStatus").innerHTML = `${have.length} of ${m.length} from your ${esc(S.watch.source)} watchlist are at ${isMine() ? "your libraries" : esc(S.libName)}.${have.length ? ' <button class="link" data-csv="watch">Download the list</button>' : ""}`;
   $("#wlMissing").innerHTML = miss.length
     ? `<h3>${isMine() ? "Not at your libraries" : "Not at this library"}</h3><p>${miss.map(x => esc(x.t) + (x.y ? ` (${x.y})` : "")).join(" · ")}</p><p class="small-print">Ask about interlibrary loan. Most libraries can borrow a movie from another library for you.</p>`
     : "";
