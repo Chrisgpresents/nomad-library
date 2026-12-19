@@ -205,3 +205,12 @@ test("a library that switched Encore off is searched, and copied, through its cl
   assert.equal(readerCatalog("encore.catalog.npl.org", "https://catalog.npl.org/iii/encore/").find, c.find);   // visitors who saved it before
   assert.equal(readCatalogLink("https://encore.delco.lib.pa.us/iii/encore/").system, "encore");
 });
+
+test("requests to libraries carry our own name, never a browser's", async () => {
+  const { readFileSync } = await import("node:fs");
+  for (const f of ["functions/api/library.js", "lib/core.js", "tools/find_libraries.py"]) {
+    const s = readFileSync(new URL("../" + f, import.meta.url), "utf8");
+    assert.ok(!/Mozilla|Chrome\//.test(s), f + " uses a browser's name");
+    assert.ok(s.includes("NomadLibrary/1.0 (+https://library.nomadovernormal.com/for-libraries)"), f + " says who we are");
+  }
+});

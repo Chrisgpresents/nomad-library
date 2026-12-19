@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Probe guessed BiblioCommons codes and keep the real ones -> public/libraries.json (slug, name, movie count)."""
 import json, urllib.request, concurrent.futures as cf, os, sys
-UA = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+UA = {"User-Agent": "NomadLibrary/1.0 (+https://library.nomadovernormal.com/for-libraries)", "Accept": "application/json"}
 G = "https://gateway.bibliocommons.com/v2/libraries"
 cands = set(open(sys.argv[1]).read().split())
 def probe(s):
