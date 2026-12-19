@@ -244,7 +244,7 @@ scenario("cold first visit, large real catalog: usable shelf time, then search/f
   await page.waitForSelector("#grid .card");
   await page.click("#grid .card"); await sleep(400);
   ok(await page.$eval("#detail", d => d.open), "detail opens");
-  ok(W.availReqs.length >= 1, "live shelf check requested for the opened title");
+  ok(W.availReqs.length === 0, "opening a title asks the gateway that refuses us nothing");
   ok(page.errors.length === 0, `no page errors ${page.errors.slice(0, 1)}`);
 });
 
@@ -270,7 +270,7 @@ scenario("shelf status says how old it is when the live check can't answer", asy
   const tNew = await open("SbclsnjC90000", "NEW Movie 0"), tOld = await open("SbclsnjC399", "BCLSNJ Movie 399");
   ok(/as of Nov 21/.test(tNew) && !/right now/.test(tNew), `a new arrival says when the top-up read it ("${tNew}")`);
   ok(/as of Oct 24/.test(tOld) && !/right now/.test(tOld), `an older title says the full copy's date ("${tOld}")`);
-  ok(W.availReqs.length >= 2, "the live check was still tried");
+  ok(W.availReqs.length === 0, "and the gateway is not asked");
   ok(page.errors.length === 0, `no page errors ${page.errors.slice(0, 1)}`);
 });
 

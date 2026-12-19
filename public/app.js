@@ -324,7 +324,7 @@ function openDetail(r) {
     </div></div>`;
   $("#detail").showModal();
   const detailLib = S.lib;
-  if (!r.desc && r.f !== "g" && !isGuest() && !isReaderLib((r.eds?.[0] || r).lib || detailLib)) {
+  if (GATEWAY_ANSWERS && !r.desc && r.f !== "g" && !isGuest() && !isReaderLib((r.eds?.[0] || r).lib || detailLib)) {
     const p = new URLSearchParams({ lib: (r.eds?.[0] || r).lib || detailLib, q: r.title, fmt: "all", page: "1" });
     api("/api/search?" + p).then(d => {
       const ids = new Set((r.eds || [r]).map(e => e.rid || e.id));
@@ -336,7 +336,7 @@ function openDetail(r) {
     }).catch(() => {});
   }
   $("#detailBody").dataset.record = r.id;
-  if (!isGuest()) liveStatus(r);
+  if (GATEWAY_ANSWERS && !isGuest()) liveStatus(r);
 }
 
 // One line per edition; in the combined view they're grouped under each library's name.
@@ -889,6 +889,9 @@ function openCopy(lib) {
   });
 }
 
+// BiblioCommons' gateway has refused every request from our server since 11.21.26, so an opened movie doesn't ask it any
+// more (it used to, up to 7 times per movie, for nothing: a no is a no). The copy's own date stands. true = ask again.
+const GATEWAY_ANSWERS = false;
 const instant = () => SNAP && SNAP.lib === S.lib && SNAP.ver && (!liveQ || isMine());
 
 let checkingCopy = false;
