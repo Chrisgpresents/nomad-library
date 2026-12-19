@@ -778,6 +778,24 @@ scenario("a disc without a picture shows the film's usual disc from the same lib
   ok(page.errors.length === 0, `no page errors ${page.errors.slice(0, 1)}`);
 });
 
+scenario("games: several consoles at once, one chip each (#78)", async b => {
+  const W = world({ snap: { alpha: { body: snapBody(makeRows("alpha", 90, { games: 30 })) } } });
+  const { page } = await newPage(b, W);
+  await page.goto(`https://${HOST}/?lib=alpha`, { waitUntil: "domcontentloaded" });
+  await waitCards(page, 12);
+  await page.click('#fmt button[data-fmt="games"]'); await sleep(300);
+  ok(/^30 games/.test(await status(page)), `30 games (${await status(page)})`);
+  await page.click("#filtBtn"); await sleep(200);
+  await page.click('#filtBody [data-plat="Switch"]'); await sleep(60); await page.click('#filtBody [data-plat="PS5"]'); await sleep(60);
+  const on = await page.$$eval('#filtBody [data-plat][aria-pressed="true"]', e => e.map(x => x.dataset.plat).sort().join());
+  ok(on === "PS5,Switch", `both stay picked (${on})`);
+  await page.click("#filtShow"); await sleep(400);
+  ok(/^20 games/.test(await status(page)), `games for either console (${await status(page)})`);
+  ok((await page.$$("#active [data-clear^=\"plat:\"]")).length === 2, "one chip per console");
+  await page.click('#active [data-clear="plat:PS5"]'); await sleep(300);
+  ok(/^10 games/.test(await status(page)), `removing one keeps the other (${await status(page)})`);
+});
+
 scenario("finding your library: paste any catalog link or website, no second paste", async b => {
   const W = world({ websites: { "spl.org": "seattle" }, libs: [["seattle", "The Seattle Public Library"], ["alpha", "Alpha Public Library"]], snap: { seattle: { body: snapBody(makeRows("seattle", 800)) } },
     pages: { "pottstownlibrary.org": `<title>Home | Pottstown Regional Public Library</title><a href="https://mclinc.polarislibrary.com/polaris/logon.aspx?ctx=1.1033.0.0.1">Catalog</a>`,

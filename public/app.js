@@ -414,13 +414,17 @@ let run = 0, page = 0, pages = 1, loading = false, topRows = null, seen = new Ma
 function visible(rows) {
   return rows.filter(r => {
     if (S.onShelf && !r.avail) return false;
-    if (S.fmt === "games") return !S.plat || r.plat === S.plat;
+    if (S.fmt === "games") return platMatch(r);
     if (S.genres.includes("movies") && isTV(r)) return false;
     const year = r.fy || r.disc;
     return (!S.y0 || year >= S.y0) && (!S.y1 || (year && year <= S.y1)) &&
       (!S.minR || (r.r >= S.minR && r.v >= 500));
   });
 }
+
+// several consoles can be picked (#78); S.plat keeps them as "PS5|Switch", so a saved single choice still works
+const platsOn = () => S.plat ? S.plat.split("|") : [];
+const platMatch = r => !S.plat || platsOn().includes(r.plat);
 
 async function liveReload() {
   const my = ++run;
@@ -900,7 +904,7 @@ function snapFilter() {
   const want = S.fmt === "br" ? "b" : S.fmt === "dvd" ? "d" : "";
   return L.filter(r => {
     if (want && !(r.fs || r.f).includes(want)) return false;
-    if (S.fmt === "games") { if (S.plat && r.plat !== S.plat) return false; }
+    if (S.fmt === "games") { if (!platMatch(r)) return false; }
     else if (!genreMatch(r)) return false;
     if (S.onShelf && !r.avail && !noAvail()) return false;
     if (S.coll && !inColl(r)) return false;
@@ -998,7 +1002,7 @@ function paintActive() {
   const c = COLLECTIONS.find(x => x[0] === S.coll);
   if (S.fmt !== "games") for (const [k, l] of GENRES) if (S.genres.includes(k)) bits.push(["genre:" + k, l]);
   if (c) bits.push(["coll", c[1]]);
-  if (S.fmt === "games" && S.plat) bits.push(["plat", S.plat]);
+  if (S.fmt === "games") for (const p of platsOn()) bits.push(["plat:" + p, p]);
   if (S.y0 || S.y1) bits.push(["years", `${S.y0 || YEAR_MIN} to ${S.y1 || YEAR_MAX}`]);
   if (S.minR) bits.push(["minR", `★ ${S.minR}+`]);
   if (S.onShelf) bits.push(["onShelf", "On the shelf"]);
@@ -1013,6 +1017,7 @@ function clearFilter(k) {
   if (k.startsWith("genre:")) S.genres = S.genres.filter(g => g !== k.slice(6));
   if (k === "all" || k === "coll") S.coll = "";
   if (k === "all" || k === "plat") S.plat = "";
+  if (k.startsWith("plat:")) S.plat = platsOn().filter(p => p !== k.slice(5)).join("|");
   if (k === "all" || k === "years") { S.y0 = 0; S.y1 = 0; }
   if (k === "all" || k === "minR") S.minR = 0;
   if (k === "all" || k === "onShelf") S.onShelf = false;
@@ -1038,7 +1043,7 @@ function openFilters() {
   $("#filtBody").innerHTML = `<div class="in acct-body filt-body">
     <button class="x" data-close aria-label="Close">×</button>
     <h2>Filters</h2>
-    ${games ? `<h3>Platform</h3><div class="chipgrid">${chip("data-plat", "", "All", !S.plat)}${plats.map(p => chip("data-plat", p, p, S.plat === p)).join("")}</div>`
+    ${games ? `<h3>Platform</h3><div class="chipgrid">${chip("data-plat", "", "All", !S.plat)}${plats.map(p => chip("data-plat", p, p, platsOn().includes(p))).join("")}</div>`
       : `<h3>Genre</h3><div class="chipgrid">${chip("data-genre", "", "All", !S.genres.length)}${GENRES.filter(([k]) => S.genres.includes(k) || hasGenre(k)).map(([k, l]) => chip("data-genre", k, l, S.genres.includes(k))).join("")}</div>
          ${S.fmt === "games" ? "" : `<h3>Collections</h3><div class="chipgrid">${COLLECTIONS.map(([k, l]) => chip("data-coll", k, l, S.coll === k)).join("")}</div>`}`}
     <h3>Year</h3>
@@ -1072,7 +1077,10 @@ $("#filtBody").addEventListener("click", e => {
     filtChanged();
   }
   else if (c) { S.coll = S.coll === c.dataset.coll ? "" : c.dataset.coll; loadColls().then(filtChanged); }
-  else if (p) { S.plat = p.dataset.plat; filtChanged(); }
+  else if (p) {
+    const k = p.dataset.plat, on = platsOn();
+    S.plat = !k ? "" : (on.includes(k) ? on.filter(x => x !== k) : [...on, k]).join("|"); filtChanged();
+  }
   else if (e.target.id === "filtClear") { clearFilter("all"); filtChanged(); }
   else if (e.target.id === "filtShow") { $("#filters").close(); }
 });
