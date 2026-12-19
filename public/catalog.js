@@ -134,12 +134,6 @@ export function readerId(cat) {
   let u; try { u = new URL(cat.url); } catch { return ""; }
   if (!/^https?:$/.test(u.protocol)) return "";
   const host = u.hostname.toLowerCase(), clean = id => id.replace(/[^a-z0-9._-]/g, "-");
-  if (cat.system === "aspen") {
-    // Only the Rhode Island consortium is copied. Its member hosts all serve the state catalog, so one copy covers
-    // every library there; every other Aspen host is walled (Cloudflare or Anubis), so it gets no id and no promise.
-    const h = u.hostname.toLowerCase().replace(/^www\./, "");
-    return oslriCopy && /(^|\.)oslri\.net$/.test(h) ? "aspen.catalog.oslri.net" : "";
-  }
   if (cat.system === "polaris") {
     const c = (u.searchParams.get("ctx") || "").toLowerCase();
     return clean("polaris." + host + (/^[0-9.]+$/.test(c) ? "_" + c.replace(/\./g, "-") : ""));
