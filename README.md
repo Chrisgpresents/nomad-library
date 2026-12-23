@@ -46,7 +46,7 @@ npm test              # needs Google Chrome; the network is mocked
 
 - `functions/api/search.js` relays the library's public gateway (no key). Shelves are subject/tag queries that work at every library.
 - Ratings: `tools/build_index.py` turns IMDb's free datasets into `public/ix/*.json` shards; the browser matches them (Workers Free allows only 10 ms CPU, so matching never runs on the server). The disc year is a ceiling, most-voted wins, subtitles must match.
-- Accounts: passkeys + a backup code (`functions/api/auth/[action].js`), D1 `nomad-library`, signed cookie sessions. No email. Secret AUTH_SECRET (locally from `.dev.vars`).
+- Accounts: passkeys + a backup code (`functions/api/auth/[action].js`), D1 `nomad-library`, signed cookie sessions. New accounts give an email (D1 `emails`, kind `account`), which joins the email list and is deleted with the account; it's never used to sign in. Secret AUTH_SECRET (locally from `.dev.vars`).
 - Trailers: `/t?q=` finds the top YouTube result on first tap and caches it 120 days.
 - Deploy (maintainer only): `tools/deploy.sh` publishes a clean export of `main`. Retry on upload timeouts.
 - Passkeys are tied to the domain. Move to the custom domain BEFORE launch, or pages.dev passkeys stop working there (backup codes still work).

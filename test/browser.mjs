@@ -145,7 +145,7 @@ async function newPage(browser, W, { ctx, seedState, idbBroken, viewport, askEma
         }
         if (p === "/api/catalogs") return done(200, JSON.stringify(W.learned));
         if (p === "/api/notify") { (W.notifies ||= []).push(JSON.parse(req.postData() || "{}")); return done(200, '{"ok":true}'); }
-        if (p === "/api/auth/code-signup") { W.me = { uid: "new1", data: JSON.parse(req.postData() || "{}").data || {}, passkeys: 0 }; return done(200, JSON.stringify({ ok: true, code: "ABCD-EFGH-JKLM-NPQR" })); }
+        if (p === "/api/auth/code-signup") { W.signup = JSON.parse(req.postData() || "{}"); W.me = { uid: "new1", data: W.signup.data || {}, passkeys: 0 }; return done(200, JSON.stringify({ ok: true, code: "ABCD-EFGH-JKLM-NPQR" })); }
         if (p === "/api/want") { W.wants.push(JSON.parse(req.postData() || "{}").lib); return done(200, '{"ok":true}'); }
         if (p === "/api/visit") { (W.visits ||= []).push(JSON.parse(req.postData() || "{}")); return done(200, '{"ok":true}'); }
         if (p === "/api/snap") { W.oldSnapCalls++; return done(200, '{"ver":0,"building":true}'); }
@@ -976,9 +976,12 @@ scenario("sign-up: a new account sets up any library, saves it, and another devi
   await page.click("#acctBtn"); await page.waitForSelector("#account[open]");
   const signup = await page.$("#mkCode");
   ok(!!signup, "the sign-in window offers an account");
+  await page.evaluate(() => document.querySelector("#mkCode").click()); await sleep(200);
+  ok(!W.signup && /email/.test(await page.$eval("#acctErr", e => e.textContent)), "no account without an email, and it says so");
+  await page.type("#acctEmail", "reader@example.com");
   await page.evaluate(() => document.querySelector("#mkCode").click());
   await page.waitForFunction(() => /Save this code/.test(document.querySelector("#acctBody")?.textContent || ""), { timeout: 5000 });
-  ok(true, "account made, backup code shown");
+  ok(W.signup?.email === "reader@example.com" && W.signup.from === "library", "account made with the email, backup code shown");
   await page.evaluate(() => document.querySelector("#savedCode").click()); await sleep(300);
   const step = await page.$eval("#acctBody", e => e.textContent).catch(() => "");
   ok(/set up your library/.test(step) && !!(await page.$("#findLib")), `the library step appears and works: "${step.replace(/\s+/g, " ").slice(0, 60)}"`);

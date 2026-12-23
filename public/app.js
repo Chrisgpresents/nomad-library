@@ -1529,11 +1529,17 @@ function libraryPicked() {
   });
 }
 
-async function passkeyCreate() {
-  const opts = await api("/api/auth/register-options", { method: "POST" });
+// New accounts need an email (Chris 12.23.26). from = which site they came from, so sign-ups can be counted per site.
+function signupInfo() {
+  const el = $("#acctEmail"), email = el?.value.trim() || "";
+  if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) { el?.focus(); throw new Error("Enter your email address to create an account."); }
+  return { email, from: RETURN_TO && new URL(RETURN_TO).pathname.startsWith("/closet-picks") ? "closet-picks" : "library" };
+}
+async function passkeyCreate(info = {}) {
+  const opts = await api("/api/auth/register-options", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(info) });
   const response = await WA.startRegistration({ optionsJSON: opts });
   return api("/api/auth/register", { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ response, data: synced(), label: navigator.platform || "" }) });
+    body: JSON.stringify({ response, data: synced(), label: navigator.platform || "", ...info }) });
 }
 async function passkeySignIn() {
   const opts = await api("/api/auth/login-options", { method: "POST" });
@@ -1558,16 +1564,18 @@ function openAccount() {
       <p class="small-print" style="margin-top:14px">${me.passkeys} passkey${me.passkeys === 1 ? "" : "s"} on this account.</p>`);
   } else {
     acctView(`${RETURN_TO ? `<h2>Sign in to Nomad Over Normal</h2>
-      <p>One free account for the Nomad Library and ${esc(new URL(RETURN_TO).hostname.replace(/^www\./, ""))}. No email and no password: you sign in with your face, fingerprint or device PIN.</p>` : `<h2>Save your shelf</h2>
-      <p>A free account keeps your library, favorites and watchlist on every device. No email and no password: you sign in with your face, fingerprint or device PIN.</p>`}
+      <p>One free account for the Nomad Library and ${esc(new URL(RETURN_TO).hostname.replace(/^www\./, ""))}. There's no password: you sign in with your face, fingerprint or device PIN.</p>` : `<h2>Save your shelf</h2>
+      <p>A free account keeps your library, favorites and watchlist on every device. There's no password: you sign in with your face, fingerprint or device PIN.</p>`}
       <div class="stack">
-        ${passkeysOK() ? `<button class="btn" id="mkKey">Create a free account</button>
-        <button class="btn ghost" id="useKey">Sign in with a passkey</button>` : ""}
-        <div class="divider">or</div>
+        <input type="email" id="acctEmail" autocomplete="email" placeholder="Your email" aria-label="Your email" required>
+        ${passkeysOK() ? `<button class="btn" id="mkKey">Create a free account</button>` : ""}
+        <button class="btn${passkeysOK() ? " ghost" : ""}" id="mkCode">Create an account with a backup code</button>
+        <p class="small-print" style="margin:0">We'll email you about new videos and features. You can unsubscribe any time.</p>
+        <p class="err" id="acctErr" role="alert"></p>
+        <div class="divider">Already have an account?</div>
+        ${passkeysOK() ? `<button class="btn ghost" id="useKey">Sign in with a passkey</button>` : ""}
         <button class="btn ghost" id="useCode">Sign in with a backup code</button>
-        <button class="btn ghost" id="mkCode">Create an account with a backup code</button>
-      </div>
-      <p class="err" id="acctErr" role="alert"></p>`);
+      </div>`);
   }
   if (!$("#account").open) $("#account").showModal();
 }
@@ -1607,11 +1615,11 @@ document.addEventListener("click", async e => {
   if (!t) return;
   const err = m => { const el = $("#acctErr"); if (el) el.textContent = m; else toast(m); };
   try {
-    if (t.id === "mkKey") afterSignIn(await passkeyCreate());
+    if (t.id === "mkKey") afterSignIn(await passkeyCreate(signupInfo()));
     else if (t.id === "useKey") afterSignIn(await passkeySignIn());
     else if (t.id === "useCode") codeForm();
     else if (t.id === "hsGuide") homeScreenGuide(null);
-    else if (t.id === "mkCode") afterSignIn(await api("/api/auth/code-signup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ data: synced() }) }));
+    else if (t.id === "mkCode") afterSignIn(await api("/api/auth/code-signup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ data: synced(), ...signupInfo() }) }));
     else if (t.id === "addKey") { await passkeyCreate(); await refreshMe(); toast("Passkey added."); openAccount(); }
     else if (t.id === "newCode") showCode((await api("/api/auth/new-code", { method: "POST" })).code, false);
     else if (t.id === "signOut") { await api("/api/auth/logout", { method: "POST" }); me = { uid: null }; $("#acctBtn").textContent = "Sign in"; $("#account").close(); toast("Signed out. This device keeps a copy of your shelf."); }

@@ -1,4 +1,4 @@
-// Accounts without email: a passkey (Face ID, Touch ID, Windows Hello, or a phone
+// Accounts: an email address (required for new accounts since 12.23.26, it joins the email list) and a passkey (Face ID, Touch ID, Windows Hello, or a phone
 // scanned from a QR code) plus a backup code shown once at signup.
 //   POST /api/auth/register-options   start adding a passkey (new account or signed in)
 //   POST /api/auth/register           finish it
@@ -34,10 +34,20 @@ async function session(uid, env, extra = {}, headers = []) {
   });
 }
 
-async function createUser(env, data) {
+const EMAIL = /^[^\s@<>()",;:]{1,64}@[a-z0-9.-]{1,253}\.[a-z]{2,24}$/i;
+const cleanEmail = e => { const s = String(e || "").trim().toLowerCase(); return s.length <= 254 && EMAIL.test(s) ? s : ""; };
+const needEmail = () => json({ error: "Enter your email address to create an account. If you don't see a box for it, refresh the page." }, { status: 400 });
+
+// The email goes on the email list as kind 'account'; system = the site they signed up from. uid ties it to the
+// account so that deleting the account deletes it too. The address is never used to sign in and isn't verified.
+async function createUser(env, data, email, from) {
   const uid = randomId(12), code = newCode();
   await env.DB.prepare("INSERT INTO users (id, created, data, recovery_hash) VALUES (?, ?, ?, ?)")
     .bind(uid, Date.now(), JSON.stringify(data || {}).slice(0, 200000), await sha256(cleanCode(code))).run();
+  await env.DB.prepare(
+    "INSERT INTO emails (email, kind, lib_host, lib_name, lib_url, system, token, created, uid) VALUES (?1, 'account', '', '', '', ?2, ?3, ?4, ?5) " +
+    "ON CONFLICT (email, kind, lib_host) DO NOTHING"
+  ).bind(email, from === "closet-picks" ? "closet-picks" : "library", randomId(18), Date.now(), uid).run();
   return { uid, code };
 }
 
@@ -50,6 +60,7 @@ export async function onRequestPost(ctx) {
 
   switch (params.action) {
     case "register-options": {
+      if (!me && !cleanEmail(body.email)) return needEmail();   // before the device makes a passkey
       const uid = me || randomId(12);
       const existing = me
         ? (await env.DB.prepare("SELECT id, transports FROM creds WHERE uid = ?").bind(me).all()).results
@@ -83,7 +94,11 @@ export async function onRequestPost(ctx) {
       let uid = st.uid, code = null;
       if (st.fresh) {
         if (me) uid = me;
-        else ({ uid, code } = await createUser(env, body.data));
+        else {
+          const email = cleanEmail(body.email);
+          if (!email) return needEmail();
+          ({ uid, code } = await createUser(env, body.data, email, body.from));
+        }
       }
       await env.DB.prepare("INSERT INTO creds (id, uid, pk, counter, transports, created, label) VALUES (?, ?, ?, ?, ?, ?, ?)")
         .bind(cred.id, uid, b64u(cred.publicKey), cred.counter || 0, JSON.stringify(cred.transports || []), Date.now(),
@@ -119,7 +134,9 @@ export async function onRequestPost(ctx) {
 
     case "code-signup": {
       if (me) return json({ error: "You're already signed in." }, { status: 400 });
-      const { uid, code } = await createUser(env, body.data);
+      const email = cleanEmail(body.email);
+      if (!email) return needEmail();
+      const { uid, code } = await createUser(env, body.data, email, body.from);
       return session(uid, env, { code });
     }
 
@@ -148,6 +165,7 @@ export async function onRequestPost(ctx) {
         env.DB.prepare("DELETE FROM creds WHERE uid = ?").bind(me),
         env.DB.prepare("DELETE FROM users WHERE id = ?").bind(me),
         env.DB.prepare("DELETE FROM picklists WHERE uid = ?").bind(me),
+        env.DB.prepare("DELETE FROM emails WHERE uid = ?").bind(me),
       ]);
       return new Response(JSON.stringify({ ok: true }), {
         headers: { "content-type": "application/json", "set-cookie": "nl_s=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax" },

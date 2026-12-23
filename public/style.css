@@ -150,6 +150,8 @@ select { padding: 8px 10px; border: 1.5px solid var(--rule); border-radius: var(
 .acct-body p { color: var(--ink-2); margin: 0 0 14px; }
 .acct-body .stack { display: grid; gap: 10px; }
 .acct-body .stack { grid-template-columns: minmax(0, 1fr); }
+.acct-body .stack .err:empty { display: none; }
+.acct-body input[type=email] { width: 100%; padding: 12px 14px; border: 1.5px solid var(--ink); border-radius: var(--r); background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; }
 .trailer-box { width: min(960px, 94vw); max-width: none; padding: 0; border: 0; border-radius: var(--r); background: #000; color: #f1e8d6; overflow: hidden; }
 .trailer-box::backdrop { background: rgba(0, 0, 0, .78); }
 .trailer-box .frame { position: relative; aspect-ratio: 16 / 9; background: #000; }
