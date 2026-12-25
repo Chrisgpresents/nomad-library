@@ -693,6 +693,61 @@ scenario("a library we cannot read yet: browse the nationwide shelf and check ti
   ok(page.errors.length === 0, `no page errors ${page.errors.slice(0, 1)}`);
 });
 
+scenario("NetBiblio (#41) searches the selected branch and shares only its catalogue address", async b => {
+  const W = world(), sent = [], base = "https://biblio-oberland-ost.info/NetBiblio/katalog/";
+  const { page } = await newPage(b, W, { seedState: { watch: { source: "IMDb", items: [{ t: "Chéri & Co" }] } } });
+  page.on("request", r => sent.push(r.url() + (r.postData() || "")));
+  for (const [root, name] of [["https://katalog.kob.ch/NetBiblio/", "Bern"], [base + "grindelwald/", "Grindelwald"], [base + "interlaken/", "Interlaken"]]) {
+    await page.goto("https://" + HOST + "/", { waitUntil: "domcontentloaded" });
+    await page.waitForSelector("#pickInput", { visible: true });
+    await page.$eval("#pickInput", (e, url) => { e.value = url; e.dispatchEvent(new ClipboardEvent("paste")); }, root + "search/fullview?searchTerm=oldquery&ticket=oldticket");
+    await page.waitForSelector("#guestIntro[open]");
+    const intro = await page.$eval("#guestIntro", e => e.textContent);
+    ok(intro.includes(name) && /other libraries/.test(intro) && !/copying/i.test(intro), name + " explains the popular shelf");
+    await waitCards(page, 12);
+    ok(new URL(page.url()).searchParams.get("catalog") === root && !(await page.$("#grid .avail")), "clean share link and no local availability");
+    await page.click("#grid .card .cover");
+    const [href, label, rel] = await page.$eval("#detailBody a.btn", e => [e.href, e.textContent, e.rel]);
+    ok(label.includes(name) && href.startsWith(root + "search/shortview?") && new URL(href).searchParams.get("searchTerm") &&
+      rel.includes("noopener") && rel.includes("noreferrer"), "Check at searches the title in " + name);
+    await page.click("#detail [data-close]");
+    await page.waitForFunction(() => history.state?.nl === "shelf");
+  }
+  const shared = page.url();
+  await page.click("#libBtn");
+  const labels = await page.$$eval("[data-lib-i]", els => els.map(e => e.textContent));
+  ok(labels.length === 3 && labels.some(s => s.includes("Interlaken")) && labels.includes("Grindelwald"), "separate cards on one host");
+  await page.click('[data-lib-i="1"]');
+  await page.waitForFunction(() => document.querySelector("#libBtn").textContent.includes("Grindelwald"));
+  await page.click('[data-tab="watch"]');
+  await page.waitForSelector("#wlMissing a");
+  const watch = new URL(await page.$eval("#wlMissing a", a => a.href));
+  ok(watch.href.startsWith(base + "grindelwald/search/shortview?") && watch.searchParams.get("searchTerm") === "Chéri & Co", "watchlist follows the switch");
+  W.me = { uid: "reader", data: await page.evaluate(() => JSON.parse(localStorage.nl)) };
+  const { page: other } = await newPage(b, W);
+  await other.goto(shared, { waitUntil: "domcontentloaded" }); await waitCards(other);
+  await other.waitForFunction(() => document.querySelector("#acctBtn").textContent === "Account");
+  await other.type("#q", "Dune"); await other.waitForSelector("#status a");
+  const search = new URL(await other.$eval("#status a", a => a.href));
+  ok(search.href.startsWith(base + "interlaken/search/shortview?") && search.searchParams.get("searchTerm") === "Dune", "shared catalogue wins over the previous branch");
+  ok(!/oldquery|oldticket/.test([await page.evaluate(() => JSON.stringify(localStorage)), ...sent].join(" ")), "old search and ticket stay out of requests and storage");
+  ok(!W.wants.length && !W.snapReqs.length && !sent.some(s => s.startsWith(base) || s.startsWith("https://katalog.kob.ch/")), "no automatic copies or catalogue visits");
+  ok(!page.errors.length && !other.errors.length, "no page errors");
+});
+
+scenario("NetBiblio (#41) upgrades an old card before it is reopened or shared", async b => {
+  const root = "https://biblio-oberland-ost.info/NetBiblio/katalog/interlaken/";
+  const guest = { catalog: { host: new URL(root).hostname, url: root + "account/login?ticket=oldticket", system: "", find: "" } };
+  const seedState = { lib: "shelf", libName: "My branch", guest, libs: [{ lib: "shelf", name: "My branch", guest }] };
+  const { page } = await newPage(b, world(), { seedState });
+  await page.evaluateOnNewDocument(url => localStorage.setItem("nl-req-" + url.toLowerCase(), String(Date.now())), guest.catalog.url);
+  await page.goto("https://" + HOST + "/", { waitUntil: "domcontentloaded" });
+  await openSaved(page); await waitCards(page);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.nl));
+  ok(saved.libs.length === 1 && saved.libName === "My branch" && saved.guest.catalog.system === "netbiblio", "one card keeps its custom name");
+  ok(new URL(page.url()).searchParams.get("catalog") === root && !(await page.evaluate(() => JSON.stringify(localStorage))).includes("oldticket"), "old session is removed from the card and request counter");
+});
+
 for (const [host, path, item] of [
   ["beds-arena.culturalservices.net", "/web/arena/search", "BX00118847"],
   ["hagen.arena.axiell.de", "/suche", "12345678-abcd-4abc-8def-123456789abc"],

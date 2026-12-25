@@ -6,6 +6,7 @@ import { UNDER } from "./under.js";
 
 const SYSTEMS = [
   // [code, test on the whole address]
+  ["netbiblio", /^https?:\/\/(?:[^/?#]+\/NetBiblio(?:[/?#]|$)|(?:katalog\.kob\.ch|biblio-oberland-ost\.info)\/?(?:[?#]|$))/i],
   ["bibliocommons", /\.bibliocommons\.com/i],
   ["bklyn", /^https?:\/\/(discover|www)\.bklynlibrary\.org|^https?:\/\/bklynlibrary\.org/i],   // Brooklyn Public Library's own catalog
   ["axiell", /^https?:\/\/(?:beds-arena\.culturalservices\.net|hagen\.arena\.axiell\.de|(?:www\.)?stadtbibliothek\.freiburg\.de)(?:\/|$)|\/web\/arena(?:[/?#;]|$)|_WAR_arenaportlet\b/i],
@@ -63,6 +64,26 @@ export function readCatalogLink(input, knownSystem = "") {
   const o = u.origin, p = u.pathname, qp = u.searchParams;
   let find = "";
   switch (system) {
+    case "netbiblio": {
+      // A shared host can have a different catalogue under each /katalog/<branch>/.
+      // Keep only that path, even for a record, sign-in page or verification ticket.
+      if (u.username || u.password) return null;
+      const host = u.hostname.replace(/^www\./, "");
+      const [, , section, scope] = p.split("/");
+      const scoped = /^katalog$/i.test(section);
+      if (scoped && !/^[a-z0-9][a-z0-9_-]{0,62}$/i.test(scope || "")) return null;
+      const branch = scoped ? scope.toLowerCase() : "";
+      const url = "https://" + u.host + "/NetBiblio/" + (branch ? "katalog/" + branch + "/" : "");
+      const key = branch ? host + "/katalog/" + branch : host;
+      const name = key === "katalog.kob.ch" ? "Kornhausbibliotheken Bern" :
+        key === "biblio-oberland-ost.info/katalog/interlaken" ? "Bödeli Bibliothek Interlaken" :
+        branch ? branch.replace(/[-_]/g, " ").replace(/\b[a-z]/g, c => c.toUpperCase()) :
+        host === "biblio-oberland-ost.info" ? "Bibliotheken Oberland Ost" : host;
+      // Bern's homepage uses fromStartPage for a new search. Never reuse a searchResultId.
+      const form = host === "katalog.kob.ch" ? "fromStartPage=True" : "searchForm=StartPage";
+      find = url + "search/shortview?searchField=W&searchType=Simple&searchTerm={q}&" + form;
+      return { host, system, name, url, key, find };
+    }
     case "aspen": find = `${o}/Search/Results?lookfor={q}&searchIndex=Keyword&searchSource=local`; break;
     case "bklyn": find = "https://discover.bklynlibrary.org/?search={q}"; break;
     case "vega": find = `${o}/search?query={q}&searchType=everything&pageSize=10`; break;
