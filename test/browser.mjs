@@ -66,6 +66,7 @@ function makeRows(slug, n, { games = 0, prefix = slug.toUpperCase() } = {}) {
   return rows;
 }
 const snapBody = (rows, finished = Date.now()) => zlib.gzipSync(JSON.stringify({ ver: finished, finished, total: rows.length, sc: "", rows }));
+const copyStatusFile = libraries => ({ type: "application/json", body: JSON.stringify({ libraries }) });
 function realRows(slug) {
   if (!FIXTURE_DIR) return null;
   for (const f of [`${slug}.json`, `${slug}.json.gz`]) {
@@ -125,6 +126,7 @@ async function newPage(browser, W, { ctx, seedState, idbBroken, viewport, askEma
         W.snapReqs.push({ slug, t: t0 });
         const f = W.snap[slug];
         if (!f) return done(404, "Not Found", "text/html");
+        if (f.wait) await f.wait;
         if (f.delay) await sleep(f.delay);
         if (f.abort) return req.abort("connectionfailed").catch(() => {});
         return done(f.status || 200, f.body ?? Buffer.alloc(0), f.type || "application/gzip");
@@ -481,12 +483,13 @@ scenario("old device copy (30 days) still opens immediately offline; refreshes w
 
 scenario("uncopied BiblioCommons library: popular shelf at once, one copy request, its own shelf when the copy lands", async b => {
   // the gateway refuses our server since 11.2026, so a library without a copy can't be browsed live any more
-  const W = world({});
+  const W = world({ snap: { "status.json": copyStatusFile({ beta: { state: "in progress", pagesDone: 5, pagesKnown: 50, formatsKnown: 1 } }) } });
   const { page } = await newPage(b, W);
   await page.goto(`https://${HOST}/`, { waitUntil: "domcontentloaded" });
   const t0 = Date.now(); await pickLibrary(page, "beta");
-  await page.waitForSelector("#guestIntro[open]", { timeout: 8000 });
+  await page.waitForSelector("#guestIntro[open] progress", { timeout: 8000 });
   const intro = await page.$eval("#guestIntro", e => e.textContent.replace(/\s+/g, " "));
+  ok(intro.includes("5 catalog pages collected") && !intro.includes("%"), "no percentage before all formats are known");
   ok(/We're copying/.test(intro), `the pop-up says it's being copied: "${intro.slice(2, 70)}"`);
   await page.evaluate(() => document.querySelector("#guestIntro").close());
   await waitCards(page, 12);
@@ -700,16 +703,20 @@ for (const [host, path, item] of [
 ]) scenario("Axiell Arena: paste " + host + ", request a copy, then open DVDs and the record", async b => {
   const id = "axiell." + host, url = "https://" + host + path, de = path === "/suche";
   const W = world(), { page } = await newPage(b, W);
+  W.snap["status.json"] = copyStatusFile({ [id]: { state: "in progress", pagesDone: 3, pagesKnown: 12, formatsKnown: 3 } });
   await page.goto(`https://${HOST}/`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector("#pickInput", { visible: true });
   const sent = [];
   page.on("request", r => sent.push(r.url() + (r.postData() || "")));
   await page.type("#pickInput", url + ";jsessionid=old?p_auth=secret&query=private");
   await page.evaluate(() => document.querySelector("#pickForm").requestSubmit());
-  await page.waitForSelector("#guestIntro[open]");
+  await page.waitForSelector("#guestIntro[open] progress");
   const intro = await page.$eval("#guestIntro", e => e.textContent);
   ok(de ? /mehrere Tage/.test(intro) && /Filme anzeigen/.test(intro) : /a day or more/.test(intro), "copy time in the catalog's language");
+  const count = de ? "25 % geladen" : "25% collected";
+  ok(intro.includes(count) && await page.$eval("#guestIntro progress", el => el.position === 0.25), "measured progress in the pop-up");
   await waitCards(page, 12);
+  ok((await status(page)).includes(count), "progress stays visible above the popular shelf");
   ok(W.wants.filter(w => w === id).length === 1, "one copy request");
   ok(!sent.some(s => /jsessionid|p_auth|secret|private/.test(s)), "no session or personal query sent to Nomad");
   await page.click("#grid .card .cover");
@@ -751,17 +758,102 @@ for (const [host, path, item] of [
   ok(!W.searchReqs.length && !W.availReqs.length && !page.errors.length, "no BiblioCommons calls or page errors " + [W.searchReqs.length, W.availReqs.length, ...page.errors].join(" | "));
 });
 
+const beds = "axiell.beds-arena.culturalservices.net", hagen = "axiell.hagen.arena.axiell.de";
+for (const [id, state] of [[beds, "waiting after failures"], [hagen, "failing"], ["axiell.www.stadtbibliothek.freiburg.de", "stuck"]]) {
+  scenario("Guest copy (#114): " + state + " keeps the catalog usable on " + id, async b => {
+    const W = world(), de = id !== beds, { page } = await newPage(b, W);
+    const { promise, resolve } = Promise.withResolvers();
+    W.snap["status.json"] = { ...copyStatusFile({ [id]: { state, attempts: 7, error: "UND_ERR_CONNECT_TIMEOUT" } }), wait: promise };
+    await page.goto("https://" + HOST + "/?lib=" + id, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector("#guestIntro[open]");
+    await page.waitForSelector("#grid .card");
+    const intro = () => page.$eval("#guestIntro", e => e.textContent);
+    const claims = /copying|day or more|within the hour|Wir laden|mehrere Tage|UND_ERR/;
+    ok(!claims.test(await intro()), "no promise before the status arrives");
+    await page.type("#guestIntro input[type=email]", "reader@example.com");
+    const received = page.waitForResponse(r => r.url().endsWith("/status.json"), { timeout: 5000 });
+    resolve(); await received;
+    const delayed = de ? "derzeit nicht verfügbar" : "delayed";
+    await page.waitForFunction(s => document.querySelector("#guestIntro").textContent.includes(s), { timeout: 5000 }, delayed);
+    const message = await intro();
+    ok(message.includes(delayed) && !claims.test(message), "delay shown in the library's language without raw errors or an ETA");
+    ok(await page.$eval("#guestIntro input[type=email]", e => e.value === "reader@example.com" && e === document.activeElement), "typing and focus survive the update");
+    await waitCards(page, 12);
+    ok((await status(page)).includes(delayed), "delay still visible after the one-time dialog closes");
+    await page.type("#q", "Dune"); await page.waitForSelector("#status a");
+    const href = new URL(await page.$eval("#status a", a => a.href));
+    ok(href.hostname === id.slice(7) && href.searchParams.get("p_r_p_arena_urn:arena_search_query") === "Dune", "title search stays at the selected library");
+    ok(W.wants.length === 1 && W.snapReqs.filter(r => r.slug === id).length === 1, "one request and one check for a copy");
+    ok(!page.errors.length, "no page errors");
+  });
+}
+
+scenario("Guest copy (#114): a saved card marked noCopy can recover", async b => {
+  const name = "My DVDs", guest = { name, noCopy: true, reader: beds, catalog: { system: "axiell", host: beds.slice(7), url: "https://beds-arena.culturalservices.net/web/arena/search" } };
+  const seedState = { lib: "shelf", libName: name, guest, libs: [{ lib: "shelf", name, guest }] };
+  const { promise, resolve } = Promise.withResolvers();
+  const W = world({ snap: { [beds]: { body: snapBody(makeRows("beds", 30)), wait: promise } } });
+  const { page } = await newPage(b, W, { seedState });
+  await page.goto("https://" + HOST + "/", { waitUntil: "domcontentloaded" });
+  await openSaved(page); await waitCards(page, 12);
+  await page.click("#home");
+  const ready = page.waitForResponse(r => r.url().endsWith(beds + ".json.gz"), { timeout: 5000 });
+  resolve(); await ready;
+  await page.type("#pickInput", "example.org", { delay: 15 });
+  ok(await page.$eval("#shelf", e => e.hidden), "a late copy cannot pull the visitor away from the home page");
+  await openSaved(page);
+  await page.waitForFunction(id => JSON.parse(localStorage.nl).lib === id, { timeout: 8000 }, beds);
+  await waitCards(page, 12);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.nl));
+  ok(saved.lib === beds && saved.libs.length === 1 && saved.libs[0].lib === beds && saved.libName === name, "one saved card upgraded with its own name");
+  ok((await status(page)).includes("30 titles") && !W.wants.length, "opens the recovered collection without another copy request");
+  ok(!page.errors.length, "no page errors");
+});
+
+scenario("Guest copy (#114): a late response cannot change another library", async b => {
+  const W = world(), { page } = await newPage(b, W);
+  const { promise, resolve } = Promise.withResolvers();
+  W.snap["status.json"] = { ...copyStatusFile({ [beds]: { state: "failing", attempts: 7 } }), wait: promise };
+  await page.goto("https://" + HOST + "/?lib=" + beds, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector("#guestIntro[open]"); await waitCards(page, 12);
+  ok(W.snapReqs.some(r => r.slug === "status.json"), "the first library's status request is still pending");
+  await page.click("#home");
+  W.snap["status.json"] = copyStatusFile({ [hagen]: { state: "in progress", pagesDone: 2, pagesKnown: 5, formatsKnown: 3 } });
+  await page.type("#pickInput", "https://hagen.arena.axiell.de/suche");
+  await page.evaluate(() => document.querySelector("#pickForm").requestSubmit());
+  await page.waitForSelector("#guestIntro[open] progress");
+  await waitCards(page, 12);
+  const received = page.waitForResponse(r => r.url().endsWith("/status.json"));
+  resolve(); await (await received).text();
+  await page.type("#q", "Dune"); await page.waitForSelector("#status a");
+  ok((await status(page)).includes("40 % geladen"), "the second library keeps its own progress through a search");
+  ok(!(await page.$("#guestIntro[open]")) && !page.errors.length, "no reopened dialog or page errors");
+});
+
+scenario("Guest copy (#114): an unavailable status file leaves the popular shelf usable", async b => {
+  const W = world({ snap: { "status.json": { status: 503, ...copyStatusFile({ [beds]: { state: "in progress" } }) } } });
+  const { page } = await newPage(b, W);
+  const received = page.waitForResponse(r => r.url().endsWith("/status.json"));
+  await page.goto("https://" + HOST + "/?lib=" + beds, { waitUntil: "domcontentloaded" });
+  await received; await page.waitForSelector("#guestIntro[open]");
+  const intro = await page.$eval("#guestIntro", e => e.textContent);
+  ok(/Check at/.test(intro) && !/copying|delayed|day or more/.test(intro), "an HTTP error makes no claim about copy progress");
+  await waitCards(page, 12);
+  ok((await status(page)).includes("popular movies") && !page.errors.length, "the shelf still opens");
+});
+
 scenario("a Vega catalog: not copied yet = popular shelf + one copy request, then its own shelf when the copy lands", async b => {
   const ID = "vega.sdpl.na5.iiivega.com";
   const rows = makeRows("v", 60).map((r, i) => { r[0] = `fg-${i}-uuid`; return r; });
   const body = zlib.gzipSync(JSON.stringify({ ver: Date.now(), finished: Date.now(), total: rows.length, sc: "", rec: "https://sdpl.na5.iiivega.com/search/card?id={id}&entityType=FormatGroup", sys: "vega", rows }));
-  const W = world();
+  const W = world({ snap: { "status.json": copyStatusFile({ [ID]: { state: "in progress", pagesDone: 9, pagesKnown: 9, formatsKnown: 3 } }) } });
   const { page } = await newPage(b, W);
   await page.goto(`https://${HOST}/`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector("#pickInput", { visible: true });
   await page.type("#pickInput", "https://sdpl.na5.iiivega.com/search?query=alien"); await page.evaluate(() => document.querySelector("#pickForm").requestSubmit());
-  await page.waitForSelector("#guestIntro[open]", { timeout: 8000 });
+  await page.waitForSelector("#guestIntro[open] progress", { timeout: 8000 });
   const intro = await page.$eval("#guestIntro", e => e.textContent.replace(/\s+/g, " "));
+  ok(intro.includes("99% collected") && await page.$eval("#guestIntro progress", el => el.position === 0.99), "never says complete until the copy arrives");
   ok(/We're copying your library's shelves now/.test(intro) && /within the hour/.test(intro), `the pop-up says it's being copied: "${intro.slice(2, 70)}"`);
   await waitCards(page, 12); await sleep(800);
   ok(/popular movies/.test(await status(page)), "meanwhile: the popular shelf");

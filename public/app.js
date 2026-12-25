@@ -818,19 +818,26 @@ function loadSnap() {
 const FILLING = "Your library's filling in. You can browse while we prepare the full collection.";
 const copyNote = snap => snap.queueFailed ? "You can browse now. We couldn't queue the full collection yet and will try again." : snap.why === "error" ? "Couldn't reach the saved collection. You can still browse live results." : FILLING;
 const readyNote = () => 'Your full collection is ready. <button class="link" id="openReadyCopy">Open it</button>';
+const copyDelayed = p => /fail|stuck|blocked|waiting|resting/.test(p?.state || "");
+function copyMeter(p, de = false) {
+  const done = Math.max(0, Number(p.pagesDone) || 0), total = Number(p.pagesKnown) || 0;
+  // A partial format list has no reliable total. Leave room for publication after the last page.
+  const percent = p.formatsKnown === 3 && total > 0 ? Math.min(99, Math.floor(done / total * 100)) : null;
+  const count = percent !== null ? percent + (de ? " % geladen" : "% collected")
+    : de ? `${done.toLocaleString("de-DE")} Katalogseite${done === 1 ? "" : "n"} geladen` : `${done.toLocaleString()} catalog page${done === 1 ? "" : "s"} collected`;
+  const value = percent === null ? "" : `max="100" value="${percent}"`;
+  return { count, html: `<progress class="copy-progress" aria-label="${de ? "Fortschritt" : "Full collection progress"}" ${value}></progress> ${count}` };
+}
 function copyProgressNote(snap) {
   if (LATE?.lib === snap.lib) return readyNote();
   if (snap.queueFailed) return esc(copyNote(snap));
   const p = snap.progress;
   if (!p) return esc(copyNote(snap));
-  if (/fail|stuck|blocked|waiting/.test(p.state || ""))
+  if (copyDelayed(p))
     return "Your library's full collection is delayed. You can keep browsing.";
   if (p.state === "copied") return 'Finishing your full collection. You can keep browsing.';
   if (p.state !== "in progress") return esc(copyNote(snap));
-  const done = Number(p.pagesDone) || 0, total = Number(p.pagesKnown) || 0;
-  const known = p.formatsKnown === 3 && total > 0;
-  const count = known ? `${Math.min(99, Math.floor(done / total * 100))}% collected` : `${done.toLocaleString()} catalog pages collected`;
-  return `${esc(copyNote(snap))}<div class="ct-prog"><progress class="copy-progress" aria-label="Full collection progress" ${known ? `max="${total}" value="${Math.min(done, total)}"` : ""}></progress> ${count}</div>`;
+  return `${esc(copyNote(snap))}<div class="ct-prog">${copyMeter(p).html}</div>`;
 }
 const liveNote = () => "";    // the message lives in the corner card now (paintCopyToast), not in the status line
 
@@ -848,15 +855,17 @@ function paintCopyToast() {
   card.innerHTML = `<div class="ct-body">${copyProgressNote(SNAP)}</div><button class="ct-x" data-ct-close aria-label="Dismiss">\u00d7</button>`;
   if (!el) document.body.append(card);
 }
-async function readCopyProgress(lib) {
+async function fetchCopyProgress(lib) {
   try {
     const r = await fetch(SNAP_BASE + "status.json", { cache: "no-cache", signal: AbortSignal.timeout(8000) });
-    if (!r.ok) return;
-    const d = await r.json();
-    if (S.lib !== lib || SNAP?.lib !== lib || !SNAP.building) return;
-    SNAP.progress = d.libraries?.[lib] || null;
-    paintCopyToast();
+    if (r.ok) return (await r.json()).libraries?.[lib] || null;
   } catch { /* progress is optional; the shelf stays usable */ }
+}
+async function readCopyProgress(lib) {
+  const progress = await fetchCopyProgress(lib);
+  if (progress === undefined || S.lib !== lib || SNAP?.lib !== lib || !SNAP.building) return;
+  SNAP.progress = progress;
+  paintCopyToast();
 }
 function openCopy(lib) {
   return new Promise(async resolve => {
@@ -988,6 +997,10 @@ function snapRender() {
     // the library gateway no longer answers our server, so a whole-catalog search opens the library's own site
     (q && !isMine() && !isReaderLib(S.lib) ? ` · <a href="https://${esc(S.lib)}.bibliocommons.com/v2/search?query=${encodeURIComponent(q)}&searchType=smart&f_FORMAT=DVD%7CBLURAY" target="_blank" rel="noopener noreferrer">Search ${esc(libLabel())} for “${esc(q)}”</a>` : "") +
     (isMine() && SNAP.missing?.length ? ` <span class="dim">· ${esc(SNAP.missing.join(", "))} ${SNAP.missing.length > 1 ? "are" : "is"} still filling in, so ${SNAP.missing.length > 1 ? "they're" : "it's"} not here yet</span>` : "");
+  if (isGuest() && copyIdOf(guestCatalog())) {
+    $("#status").insertAdjacentHTML("beforeend", '<span id="guestProgress" role="status"></span>');
+    paintGuestProgress();
+  }
   snapMore();
 }
 
@@ -1687,8 +1700,7 @@ function enterGuest(info) {
   if (!pickingForAccount) guestIntro();
   libraryPicked();
 }
-// A catalog we copy ourselves (Vega so far). If its copy exists it opens like any library. If not, the copier is asked
-// for it and the visitor browses popular movies (Check at searches their catalog) until it's ready, usually within the hour.
+// If a copy is missing, the visitor can still check popular movies at their own library.
 const copyReady = async id => {
   try { if (await idbGet(id)) return true; } catch {}
   try { return (await fetch(SNAP_BASE + encodeURIComponent(id) + ".json.gz", { method: "HEAD", cache: "no-cache", signal: AbortSignal.timeout(6000) })).ok; } catch { return false; }
@@ -1702,7 +1714,7 @@ async function enterReader(info, id) {
     S.guest = { name, catalog: cat, reader: id };
     S.lib = GUEST; S.libName = name; S.demo = false; S.shelf = "all"; S.sort = "pop"; clearFilter("all"); S.fmt = "all";
     toastDismissed = "";
-    rememberLib(); save(); boot();
+    rememberLib(); save(); boot(false, id);
     if (!pickingForAccount) guestIntro();
     libraryPicked();
     return;
@@ -1716,24 +1728,46 @@ function openReaderLib(id, name, url) {
   S.libUrl = url || libUrlOf(id); S.lib = id; S.libName = name || S.libs.find(e => e.lib === id)?.name || ""; S.demo = false; S.shelf = "all"; S.sort = ""; clearFilter("all"); S.fmt = "all";
   rememberLib(); save(); boot();
 }
-// A visitor waiting on a copy: when it's ready, move them onto their library's own shelf.
-let upgradeChecked = "";
-async function upgradeGuest() {
-  const cat = guestCatalog(), id = S.guest?.noCopy ? "" : copyIdOf(cat);
-  if (!id || upgradeChecked === id) return;
-  upgradeChecked = id;
-  if (!(await copyReady(id))) {
+// Copy status belongs to this visit. Even a saved card with an old noCopy flag can recover.
+let guestCopy;
+async function upgradeGuest(missingCopy) {
+  const cat = guestCatalog(), id = copyIdOf(cat);
+  const visit = guestCopy = { id };
+  if (!id) return;
+  const current = () => guestCopy === visit && isGuest() && !$("#shelf").hidden && copyIdOf(guestCatalog()) === id;
+  // enterReader already checked and requested this copy when the visitor pasted a link.
+  if (id !== missingCopy) {
+    const ready = await copyReady(id);
+    if (!current()) return;
+    if (ready) {
+      openReaderLib(id, S.libName, readerUrl(cat));
+      toast(germanArena() ? "Der DVD-Bestand ist jetzt verfügbar." : `${S.libName || "Your library"}'s own shelf is ready.`);
+      return;
+    }
     wantCopy(id, S.libName, readerUrl(cat));
-    // a catalog that turned out to block copying (a bot wall): stop promising, it stays a "Check at" library
-    try {
-      const st = (await (await fetch(SNAP_BASE + "status.json", { cache: "no-cache", signal: AbortSignal.timeout(8000) })).json()).libraries?.[id];
-      if (st && (st.state === "stuck" || (st.state === "failing" && st.attempts >= 3)) && isGuest()) { S.guest.noCopy = true; rememberLib(); save(); }
-    } catch {}
-    return;
   }
-  if (!isGuest() || copyIdOf(guestCatalog()) !== id) return;
-  openReaderLib(id, S.libName, readerUrl(cat));
-  toast(germanArena() ? "Der DVD-Bestand ist jetzt verfügbar." : `${S.libName || "Your library"}'s own shelf is ready.`);
+  visit.progress = await fetchCopyProgress(id);
+  if (current()) paintGuestProgress();
+}
+// Update the message alone. A slow status file must never reopen a dialog or reset its email form.
+function paintGuestProgress() {
+  const de = germanArena(), p = guestCopy?.id === copyIdOf(guestCatalog()) ? guestCopy?.progress : null;
+  let note = de ? "Der DVD-Bestand ist hier noch nicht verfügbar." : "This library's shelf isn't available here yet.";
+  let line = "";
+  if (copyDelayed(p)) {
+    line = note = de ? "Der DVD-Bestand ist hier derzeit nicht verfügbar." : "This library's shelf is delayed.";
+  } else if (p?.state === "in progress") {
+    const time = guestCatalog()?.system === "axiell" ? "This can take a day or more." : "It's usually ready within the hour.";
+    note = de ? "Wir laden den DVD-Bestand. Das kann mehrere Tage dauern." : "We're copying your library's shelves now. " + time;
+    if (Number.isFinite(p.pagesDone)) {
+      const meter = copyMeter(p, de);
+      note += meter.html;
+      line = (de ? "DVD-Bestand · " : "Library shelf · ") + meter.count;
+    } else line = note;
+  }
+  const intro = $("#guestIntro[open] #guestCopyNote"), shelf = $("#guestProgress");
+  if (intro) intro.innerHTML = note;
+  if (shelf) shelf.textContent = line ? " · " + line : "";
 }
 // Said once, plainly, the first time someone opens a library we can't read.
 function guestIntro() {
@@ -1743,13 +1777,13 @@ function guestIntro() {
   if (germanArena()) {
     $("#guestIntroBody").innerHTML = `<div lang="de" class="in acct-body"><button class="x" data-close aria-label="Schließen">×</button>
       <h2>${esc(S.libName || "Deine Bibliothek")}</h2>
-      <p>${S.guest?.noCopy ? "Der DVD-Bestand kann derzeit nicht geladen werden." : "Wir laden den DVD-Bestand. Das kann mehrere Tage dauern. Sobald die Liste fertig ist, erscheint sie automatisch hier."}</p>
+      <p id="guestCopyNote" role="status"></p>
       <p>Bis dahin siehst du beliebte Filme aus anderen Bibliotheken. Wähle einen Film und dann <b>Im Katalog suchen</b>, um die Verfügbarkeit zu prüfen.</p>
       <button class="btn" type="button" data-close style="width:100%;margin-top:6px">Filme anzeigen</button>
       ${emailFormHTML("library", { label: "E-Mail erhalten, sobald der DVD-Bestand verfügbar ist", button: "Benachrichtigen" })}</div>`;
   } else $("#guestIntroBody").innerHTML = `<div class="in acct-body"><button class="x" data-close aria-label="Close">×</button>
-    ${cat && copyIdOf(cat) && !S.guest?.noCopy ? `<h2>We're copying ${esc(owner)} shelves now</h2>
-      <p>${cat.system === "axiell" ? "This can take a day or more." : "It's usually ready within the hour."} This page switches to your library's own movies by itself.</p>
+    ${cat && copyIdOf(cat) ? `<h2>${esc(S.libName || "Your library")}</h2>
+      <p id="guestCopyNote" role="status"></p>
       <p>Until then, here are popular movies from libraries across the country. Tap any movie, then <b>Check at ${esc(at)}</b> to search your library for it.</p>`
     : cat ? `<h2>We can't read ${esc(owner)} catalog yet</h2>
       <p>It runs on a catalog system we haven't learned to read yet. Until we can, here are popular movies from libraries across the country.</p>
@@ -1759,6 +1793,7 @@ function guestIntro() {
     <button class="btn" type="button" data-close style="width:100%;margin-top:6px">Show me the movies</button>
     ${emailFormHTML("library", { label: `Get an email when we can show ${esc(owner)} shelves`, button: "Notify me" })}</div>`;
   $("#guestIntro").showModal();
+  paintGuestProgress();
   emailAsked();
 }
 
@@ -1917,14 +1952,14 @@ function shelfLink(e) {
   return "/?lib=" + encodeURIComponent(e.lib);
 }
 
-function boot(fromPop) {
+function boot(fromPop, missingCopy) {
   if (S.lib && !fromPop && history.state?.nl !== "shelf") history.pushState({ nl: "shelf" }, "", shelfLink());
   counts();
   if (!S.lib) { showHome(); $("#libBtn").hidden = true; return; }
   $("#pick").hidden = true; $("#shelf").hidden = false;
   $("#libBtn").hidden = false; $("#libBtn").textContent = isMine() ? "All my libraries" : S.libName || (isGuest() ? "Your library" : hostName(S.lib));
   paintControls(); setTab("browse"); reload();
-  if (isGuest()) upgradeGuest();
+  if (isGuest()) upgradeGuest(missingCopy);
   maybeAskUpdates();
 }
 
