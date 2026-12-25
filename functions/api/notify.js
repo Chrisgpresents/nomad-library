@@ -21,7 +21,7 @@ export async function onRequestPost({ request, env }) {
   await env.DB.prepare(
     "INSERT INTO emails (email, kind, lib_host, lib_name, lib_url, system, token, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) " +
     "ON CONFLICT (email, kind, lib_host) DO NOTHING"
-  ).bind(email, kind, cat?.host || "", clip(b.lib?.name, 120), cat?.url || "", cat?.system || "", randomId(18), Date.now()).run();
+  ).bind(email, kind, cat?.key || cat?.host || "", clip(b.lib?.name, 120), cat?.url || "", cat?.system || "", randomId(18), Date.now()).run();
   // Signed in and signing up for updates: tie the email to the account too (accounts made before 12.23.26 have none).
   // Its own row, so nobody can take over or delete a sign-up someone else made with that address.
   const uid = kind === "updates" ? await liveUser(env, request) : null;

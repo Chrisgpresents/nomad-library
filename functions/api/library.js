@@ -31,7 +31,7 @@ const nameInPage = html => {
   return part || "";
 };
 // Every address on the page that is plainly a library catalog, in page order. One cheap scan, so a big homepage stays fast.
-const CATALOG_URL = /https?:\/\/[^\s"'<>()]*?(?:bibliocommons\.com|aspendiscovery\.org|\.oslri\.net|iiivega\.com|\/iii\/encore|polarislibrary\.com|\/polaris\/|\.sirsi\.net|\/client\/[a-z]{2}_[A-Z]{2}|\/eg2?\/opac|\/cgi-bin\/koha|\/search~S\d|ls2pac|biblionix\.com|booksys\.net|spydus|CorvinaWeb|\/web\/arena\b|_WAR_arenaportlet|beds-arena\.culturalservices\.net|hagen\.arena\.axiell\.de|stadtbibliothek\.freiburg\.de\/suche|\/search\/-\/search|\/Mediensuche\/|\/Permalink\.aspx\?)[^\s"'<>()]*/g;
+const CATALOG_URL = /https?:\/\/[^\s"'<>()]*?(?:bibliocommons\.com|aspendiscovery\.org|\.oslri\.net|iiivega\.com|\/iii\/encore|polarislibrary\.com|\/polaris\/|\.sirsi\.net|\/client\/[a-z]{2}_[A-Z]{2}|\/eg2?\/opac|\/cgi-bin\/koha|\/search~S\d|ls2pac|biblionix\.com|booksys\.net|spydus|CorvinaWeb|\/[Nn]et[Bb]iblio\b(?!\/media\/)|\/web\/arena\b|_WAR_arenaportlet|beds-arena\.culturalservices\.net|hagen\.arena\.axiell\.de|stadtbibliothek\.freiburg\.de\/suche|\/search\/-\/search|\/Mediensuche\/|\/Permalink\.aspx\?)[^\s"'<>()]*/g;
 function catalogUrls(html) {
   const out = [];
   for (const m of html.matchAll(CATALOG_URL)) { const u = decode(m[0]); if (!/gateway\.bibliocommons|cdn|assets|\.(js|css|png|jpe?g|svg|gif)(\?|$)/i.test(u) && !out.includes(u)) out.push(u); if (out.length >= 8) break; }
@@ -82,10 +82,16 @@ async function fromWebsite(ctx, input) {
       const href = decode(m[1]), text = m[2];
       if (/^(mailto|tel|javascript):/i.test(href)) continue;
       let abs; try { abs = new URL(href, finalUrl).href; } catch { continue; }
-      if (/catalog|katalog|mediensuche|opac|search the|find (books|a book|materials)|library catalog|discover/i.test(text + " " + href) && !SOCIAL.test(abs) && !links.includes(abs)) links.push(abs);
+      if (/catalog|katalog|netbiblio|mediensuche|opac|search the|find (books|a book|materials)|library catalog|discover/i.test(text + " " + href) && !SOCIAL.test(abs) && !links.includes(abs)) links.push(abs);
       if (links.length >= 3) break;
     }
     for (const u of links.slice(0, 3)) {
+      // Relative NetBiblio links already identify the branch. A verification page can lose it.
+      if (catalogSystem(u) === "netbiblio") {
+        const catalog = readCatalogLink(u);
+        if (catalog) return { catalog, name };
+        continue;
+      }
       try {
         const g = await get(u, 7000);
         slug = g.status < 400 && slugIn(g.url, g.html);
@@ -119,15 +125,14 @@ async function vegaHost(host) {
 export async function onRequestGet(ctx) {
   const q = new URL(ctx.request.url).searchParams.get("q") || "";
   if (!q.trim()) return json({ error: "Type your library's name or town, or paste its website." }, { status: 400 });
-  let slug = slugFrom(q);
+  const direct = readCatalogLink(q);
+  let slug = direct?.system === "netbiblio" ? null : slugFrom(q);
   let info = slug && await libraryInfo(ctx, slug);
   let other = null;     // { catalog, name } for a catalog that isn't BiblioCommons
-  const looksLikeLink = /[./]/.test(q);
-  if (!info && looksLikeLink) {
-    const direct = readCatalogLink(q);
-    if (direct?.system && direct.system !== "bibliocommons") {
+  if (!info && direct) {
+    if (direct.system && direct.system !== "bibliocommons") {
       // the catalog's own page title usually names the library ("Catalog Home | Minuteman Library Network"); a blocked page just goes unnamed
-      let name = nameFromHost(direct.host);
+      let name = direct.name || nameFromHost(direct.host);
       if (!name) try { const g = await get(direct.url, 4000); if (g.status < 400) name = nameInPage(g.html); } catch {}
       other = { catalog: direct, name };
     }
@@ -142,9 +147,9 @@ export async function onRequestGet(ctx) {
           if (!hostOf(site).split(".").includes(slug)) info = null;
         }
       }
-      if (!info && found.catalog) other = { catalog: found.catalog, name: found.name || nameFromHost(found.catalog.host) };
+      if (!info && found.catalog) other = { catalog: found.catalog, name: found.catalog.name || found.name || nameFromHost(found.catalog.host) };
       // nothing recognizable: a catalog page of a kind we don't know is still their catalog; a plain homepage means we ask for the catalog link
-      else if (!info && direct) other = looksLikeCatalog(direct) ? { catalog: direct, name: found.name || "" } : { catalog: { ...direct, url: found.page || direct.url }, name: found.name || "", unknown: true };
+      else if (!info) other = looksLikeCatalog(direct) ? { catalog: direct, name: found.name || "" } : { catalog: { ...direct, url: found.page || direct.url }, name: found.name || "", unknown: true };
     }
   }
   if (!info) {
