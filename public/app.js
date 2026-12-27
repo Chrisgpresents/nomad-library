@@ -629,8 +629,9 @@ const coverUrl = (c, sc) => {
   return `https://secure.syndetics.com/index.aspx?isbn=${isbn}/LC.JPG&client=${encodeURIComponent(sc)}&type=xw12&oclc=${oclc}&upc=${upc}`;
 };
 // Polaris opens a record only with pos=1 in the link ("title.aspx?cn=N" lands on the catalog's search page). Copies
-// made before 12.2.26 carry the old link, so it is completed here.
-const recLink = rec => rec && /\/search\/title\.aspx\?/i.test(rec) && !/[?&]pos=/.test(rec) ? rec.replace(/([?&])cn=/, "$1pos=1&cn=") : rec;
+// made before 12.2.26 carry the old link, so it is completed here. CARL 3.7 (Los Angeles, Volusia, Loudoun) shows an empty
+// page for "/#section=resource" links; every version opens "/?section=resource" (12.27.26).
+const recLink = rec => rec && /\/#section=resource&/.test(rec) ? rec.replace("/#section=", "/?section=") : rec && /\/search\/title\.aspx\?/i.test(rec) && !/[?&]pos=/.test(rec) ? rec.replace(/([?&])cn=/, "$1pos=1&cn=") : rec;
 // 4K Ultra HD: newer copies say so in the platform field; older ones only where the title still has the note (#20)
 const UHD = /\b4k\b(?! (?:digital |film )?(?:restor|remaster|scan))|\buhd\b|ultra[ -]?hd/i;
 const deent = s => /&#x?[0-9a-f]+;/i.test(s) ? s.replace(/&#x([0-9a-f]{1,5});/gi, (m, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d{1,6});/g, (m, n) => String.fromCodePoint(+n)) : s;

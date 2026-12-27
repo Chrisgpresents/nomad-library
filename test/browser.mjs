@@ -805,6 +805,7 @@ scenario("a Vega catalog: not copied yet = popular shelf + one copy request, the
   await p3.click("#grid .card .cover"); await sleep(400);
   const t3 = await p3.$eval("#detailBody", e => e.textContent);
   ok(!/All checked out|Get in line|Place a hold/.test(t3) && /See it at/.test(t3), "movie page: no shelf status, a plain 'See it at' link");
+  ok(await p3.$$eval("#detailBody a", a => a.some(x => /lima\.tlcdelivers\.com\/\?section=resource&resourceid=/.test(x.href))), "a CARL link opens the record on old versions too (?section=)");
   // a BiblioCommons library read through its own catalog, whose copy forgot to say it has no shelf status (#110)
   W.snap.acl = { body: zlib.gzipSync(JSON.stringify({ ver: Date.now(), finished: Date.now(), total: 60, sc: "", src: "sierra", rows: naRows })) };
   W.libs.push(["acl", "Allegheny County Libraries"]);
