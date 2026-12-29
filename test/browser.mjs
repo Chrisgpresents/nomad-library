@@ -934,7 +934,7 @@ scenario("download favorites as a spreadsheet (#47)", async b => {
 });
 
 scenario("Denmark: Bibliotek.dk keeps the chosen library and forgets the old search", async b => {
-  const W = world(), { page } = await newPage(b, W, { viewport: { width: 390, height: 844 } });
+  const W = world(), { page, context } = await newPage(b, W, { viewport: { width: 390, height: 844 } });
   const home = "https://bibliotek.dk/", name = "Bibliotek.dk", sent = [];
   // The account response arrives after the reader opens the pasted link.
   W.me = { uid: "test", data: { lib: "shelf", guest: { catalog: { host: "example.org", url: "https://example.org/" } } } };
@@ -965,13 +965,14 @@ scenario("Denmark: Bibliotek.dk keeps the chosen library and forgets the old sea
   await page.waitForSelector("#detailBody a.btn");
   ok(await page.$eval("#detailBody a.btn", a => a.textContent) === "Check at " + name, "Check at names the correct catalog");
   await check("#detailBody a.btn");
+  await context.close();
 });
 
 scenario("Denmark: saved Bibliotek.dk cards keep their nickname and lose old links", async b => {
   const home = "https://bibliotek.dk/", old = home + "find/simpel?q.all=privateTerm";
   const guest = { name: "My library", catalog: { host: "bibliotek.dk", url: old, system: "", find: old } };
   const data = { lib: "shelf", libName: guest.name, guest, libs: [{ lib: "shelf", name: guest.name, guest }] };
-  const { page } = await newPage(b, world(), { seedState: data });
+  const { page, context } = await newPage(b, world(), { seedState: data });
   await page.evaluateOnNewDocument(k => localStorage.setItem("nl-req-" + k.toLowerCase(), "1"), old);
   await page.goto(`https://${HOST}/`, { waitUntil: "domcontentloaded" });
   await openSaved(page); await waitCards(page);
@@ -981,6 +982,7 @@ scenario("Denmark: saved Bibliotek.dk cards keep their nickname and lose old lin
   await page.waitForSelector("#status a");
   const u = new URL(await page.$eval("#status a", a => a.href));
   ok(u.origin + u.pathname === home + "find/simpel" && u.searchParams.get("q.title") === "Dune", "the restored card finds the title");
+  await context.close();
 });
 
 scenario("a shared link shows a library name, not our id", async b => {
