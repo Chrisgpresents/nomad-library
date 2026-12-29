@@ -23,6 +23,7 @@ const SYSTEMS = [
   ["spydus", /spydus/i],
   ["open", /\/Mediensuche\/|\/Permalink\.aspx\?(id|search|searchhash)=|OCLC\.OPEN/i],   // OCLC OPEN (German/Austrian "Katalogportal")
   ["apollo", /biblionix\.com/i],
+  ["dpl", /^https?:\/\/(?:www\.)?(?:koegebib|billundbib|aakb)\.dk(?:\/|$)/i],
   ["atriuum", /booksys\.net/i],
 ];
 
@@ -103,6 +104,13 @@ export function readCatalogLink(input, knownSystem = "") {
     case "carl": find = `${o}/?section=search&term={q}`; break;
     case "spydus": find = `${o}/cgi-bin/spydus.exe/ENQ/WPAC/BIBENQ?ENTRY={q}&ENTRY_NAME=BS&ENTRY_TYPE=K&NRECS=20`; break;
     case "open": find = `${o}/Permalink.aspx?search={q}`; break;
+    case "dpl": {
+      // These local Danish libraries each publish /search on their own host.
+      const host = u.hostname.replace(/^www\./, "");
+      if (!/^(koegebib|billundbib|aakb)\.dk$/.test(host)) return null;
+      const url = "https://" + (host === "billundbib.dk" ? "" : "www.") + host + "/";
+      return { url, host, key: host, system, find: url + "search?q={q}" };
+    }
     default: {
       // a catalog we don't know by name: if the link is a search, put the title where the search words were
       const key = [...qp.keys()].find(k => SEARCH_KEYS.test(k) && qp.get(k));
@@ -117,6 +125,9 @@ export function readCatalogLink(input, knownSystem = "") {
 export function nameFromHost(host) {
   if (host === "beds-arena.culturalservices.net") return "Bedfordshire Libraries";
   if (host === "hagen.arena.axiell.de") return "Stadtbücherei Hagen";
+  if (host === "koegebib.dk") return "KøgeBibliotekerne";
+  if (host === "billundbib.dk") return "Billund Bibliotekerne";
+  if (host === "aakb.dk") return "Aarhus Bibliotekerne";
   if (host === "stadtbibliothek.freiburg.de") return "Stadtbibliothek Freiburg";
   const parts = String(host || "").toLowerCase().split(".");
   if (parts.length < 3 || !/aspendiscovery\.org$|bibliocommons\.com$/.test(host)) return "";

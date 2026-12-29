@@ -135,6 +135,7 @@ async function newPage(browser, W, { ctx, seedState, idbBroken, viewport, askEma
       W.reqs.push(u.pathname);
       if (u.pathname.startsWith("/api/")) {
         const p = u.pathname;
+        if (p === "/api/me" && req.method() === "GET" && W.meReady) await W.meReady;
         if (p === "/api/me") { if (req.method() === "PUT") { const b = JSON.parse(req.postData() || "{}"); W.puts.push(b); if (W.me.uid) W.me.data = b.data; return done(200, '{"ok":true}'); } return done(200, JSON.stringify(W.me)); }
         if (p === "/api/libs") return done(200, JSON.stringify(W.libs));
         if (p === "/api/library") { const r = await realLibraryApi(W, u.href); return done(r.status, r.body); }
@@ -913,6 +914,56 @@ scenario("4K Ultra HD discs are named, and can be picked on their own (#20)", as
   await p2.goto(`https://${HOST}/?lib=beta`, { waitUntil: "domcontentloaded" }); await waitCards(p2, 12);
   await p2.click("#filtBtn"); await sleep(200);
   ok(!(await p2.$("#k4F")), "not offered where the catalog doesn't name them");
+});
+
+scenario("Denmark: KøgeBibliotekerne keeps the chosen library and forgets the old search", async b => {
+  const W = world(), { page } = await newPage(b, W, { viewport: { width: 390, height: 844 } });
+  const home = "https://www.koegebib.dk/", name = "KøgeBibliotekerne", sent = [];
+  // The account response arrives after the reader opens the pasted link.
+  W.me = { uid: "test", data: { lib: "shelf", guest: { catalog: { host: "example.org", url: "https://example.org/" } } } };
+  let release;
+  W.meReady = new Promise(resolve => { release = resolve; });
+  page.on("request", r => sent.push(r.url() + (r.postData() || "")));
+  await page.goto(`https://${HOST}/`, { waitUntil: "domcontentloaded" });
+  await page.type("#pickInput", home + "search?q=privateTerm&tid=oldSession");
+  await page.evaluate(() => document.querySelector("#pickForm").requestSubmit());
+  await page.waitForSelector("#guestIntro[open]");
+  ok(await page.$eval("#guestIntro", el => el.textContent.includes("other libraries")), "identifies the popular shelf");
+  await waitCards(page, 12);
+  release();
+  await page.waitForFunction(() => document.querySelector("#acctBtn").textContent === "Account");
+  const saved = await page.evaluate(() => JSON.stringify(localStorage));
+  ok(!/privateTerm|oldSession/i.test(sent.join(" ") + saved + page.url()), "old search stays out of requests, saved cards and shares");
+  ok(new URL(page.url()).searchParams.get("catalog") === home && W.requests[0]?.url === home, "only shares and counts the public address");
+  ok(!W.wants.length && !(await page.$("#grid .avail")), "no copy or local availability");
+  await page.type("#q", "Dune");
+  await page.waitForSelector("#status a");
+  const check = async selector => {
+    const [href, rel] = await page.$eval(selector, a => [a.href, a.rel]);
+    const u = new URL(href);
+    ok(u.origin + u.pathname === home + "search" && /Dune/i.test(u.searchParams.get("q")) && rel === "noopener noreferrer", selector + " searches KøgeBibliotekerne for Dune");
+  };
+  await check("#status a");
+  await page.click("#grid .card .cover");
+  await page.waitForSelector("#detailBody a.btn");
+  ok(await page.$eval("#detailBody a.btn", a => a.textContent) === "Check at " + name, "Check at names the correct catalog");
+  await check("#detailBody a.btn");
+});
+
+scenario("Denmark: saved Billund cards keep their nickname and lose old links", async b => {
+  const home = "https://billundbib.dk/", old = home + "search?q=privateTerm";
+  const guest = { name: "My library", catalog: { host: "billundbib.dk", url: old, system: "", find: old } };
+  const data = { lib: "shelf", libName: guest.name, guest, libs: [{ lib: "shelf", name: guest.name, guest }] };
+  const { page } = await newPage(b, world({ me: { uid: "test", data } }));
+  await page.evaluateOnNewDocument(k => localStorage.setItem("nl-req-" + k.toLowerCase(), "1"), old);
+  await page.goto(`https://${HOST}/`, { waitUntil: "domcontentloaded" });
+  await openSaved(page); await waitCards(page);
+  ok(!/privateTerm/i.test(page.url() + await page.evaluate(() => JSON.stringify(localStorage))), "repairs the old card and counter");
+  ok(await page.$eval("#libBtn", e => e.textContent) === guest.name, "keeps a custom name");
+  await page.type("#q", "Dune");
+  await page.waitForSelector("#status a");
+  const u = new URL(await page.$eval("#status a", a => a.href));
+  ok(u.origin + u.pathname === home + "search" && u.searchParams.get("q") === "Dune", "the restored card finds the title");
 });
 
 scenario("download favorites as a spreadsheet (#47)", async b => {

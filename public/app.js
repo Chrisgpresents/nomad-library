@@ -1,7 +1,7 @@
 // Nomad Library: any BiblioCommons library's movies on one browsable shelf.
 // The server only relays the library's catalog. Ratings, sorting and your lists
 // all happen here in the browser, which keeps the site free to run.
-import { readCatalogLink, searchLink, isReaderLib, readerId, readerCatalog, readerUrl } from "/catalog.js";
+import { readCatalogLink, searchLink, isReaderLib, readerId, readerCatalog, readerUrl, nameFromHost } from "/catalog.js";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -187,6 +187,25 @@ function rememberLib() {
   } else S.libs.push(e);
   if (S.libs.length > 12) S.libs = S.libs.slice(-12);
 }
+const isDanishCatalog = cat => cat?.key && cat.host?.endsWith(".dk");
+// Older cards for Danish libraries kept the whole pasted URL, including searches and tracking IDs.
+function restoreDanishCards(data) {
+  let changed = false;
+  for (const card of [data, ...(Array.isArray(data.libs) ? data.libs : [])]) {
+    const old = card?.guest?.catalog;
+    if (!old?.url || old.system) continue;
+    const cat = readCatalogLink(old.url);
+    if (!isDanishCatalog(cat)) continue;
+    card.guest.catalog = cat;
+    card.guest.name ||= nameFromHost(cat.host);
+    if (card !== data) card.name ||= card.guest.name;
+    else if (card.lib === GUEST) card.libName ||= card.guest.name;
+    try { localStorage.removeItem("nl-req-" + old.url.toLowerCase()); } catch {}
+    changed = true;
+  }
+  return changed;
+}
+if (restoreDanishCards(S)) store.set(S);
 if (!S.libs.length && S.lib && !S.demo && S.lib !== MINE) rememberLib();
 // The visitor's catalog: { url, host, system, find }. Older saves kept only a host and a system name.
 const OLD_SYSTEMS = { "Aspen Discovery": "aspen", "Evergreen": "evergreen", "Koha": "koha", "Sierra Encore": "encore" };
@@ -1464,10 +1483,12 @@ async function refreshMe() {
 // signingIn: bring this device's favorites into the account once.
 // Every other time, the account is the truth, so a favorite removed on one device stays removed.
 function mergeIn(data, signingIn = false) {
+  if (data) restoreDanishCards(data);
   if (!data) return;
   S.faves = signingIn ? { ...(data.faves || {}), ...S.faves } : { ...(data.faves || {}) };
-  // Your account's library wins over whatever this device was last browsing.
-  if (data.lib) { S.lib = data.lib; S.libName = data.libName; S.demo = false; if (data.lib === GUEST) S.guest = data.guest || S.guest || {}; }
+  // Keep Check at on the branch already on screen when an account finishes loading.
+  const openBranch = !signingIn && isGuest() && guestCatalog()?.key && !$("#shelf").hidden;
+  if (data.lib && !openBranch) { S.lib = data.lib; S.libName = data.libName; S.demo = false; if (data.lib === GUEST) S.guest = data.guest || S.guest || {}; }
   if (Array.isArray(data.libs)) {
     if (signingIn) { const have = new Set(data.libs.map(libKey)); S.libs = [...data.libs, ...S.libs.filter(e => !have.has(libKey(e)))].slice(-12); }
     else S.libs = data.libs;
@@ -1764,7 +1785,7 @@ function guestIntro() {
       <p>${cat.system === "axiell" ? "This can take a day or more." : "It's usually ready within the hour."} This page switches to your library's own movies by itself.</p>
       <p>Until then, here are popular movies from libraries across the country. Tap any movie, then <b>Check at ${esc(at)}</b> to search your library for it.</p>`
     : cat ? `<h2>We can't read ${esc(owner)} catalog yet</h2>
-      <p>It runs on a catalog system we haven't learned to read yet. Until we can, here are popular movies from libraries across the country.</p>
+      <p>${isDanishCatalog(cat) ? "These popular movies come from other libraries. Check the format and availability in the catalog." : "It runs on a catalog system we haven't learned to read yet. Until we can, here are popular movies from libraries across the country."}</p>
       <p>Tap any movie, then <b>Check at ${esc(at)}</b>, and your library's catalog opens with that movie already searched.</p>`
     : `<h2>We couldn't find your library's catalog</h2>
       <p>Here are popular movies from libraries across the country. Add your catalog link from the home page any time, and every movie gets a button that searches your library for it.</p>`}
@@ -1872,11 +1893,17 @@ async function chooseLibrary(q, demo = false) {
   }
 }
 const isLink = v => /^\S+\.[a-z]{2,}(:\d{2,5})?([/?#]\S*)?$/i.test(v.replace(/^https?:\/\//i, ""));   // ports too (#23)
+// The Danish sites have a known public entry point. Never send a pasted search or account link to the resolver.
+function openCatalogLink(link) {
+  const catalog = readCatalogLink(link);
+  if (isDanishCatalog(catalog)) return openOther({ catalog, name: nameFromHost(catalog.host) });
+  return chooseLibrary(link);
+}
 function openTyped() {
   const v = $("#pickInput").value.trim();
   if (!v) { $("#pickErr").textContent = "Paste your library's catalog link first. The 3 steps below show where to find it."; return; }
   if (!isLink(v)) { $("#pickErr").textContent = "That doesn't look like a link. Paste the web address of your library's catalog. The 3 steps below show where to find it."; return; }
-  chooseLibrary(v);
+  openCatalogLink(v);
 }
 
 // ---- back button -------------------------------------------------------------------
@@ -2126,7 +2153,7 @@ const wantsUpdates = params.has("updates");
 history.replaceState({ nl: "home" }, "", "/");
 if (linked === MINE) { if (readableLibs().length >= 2) { S.lib = MINE; S.libName = "All my libraries"; boot(); } else showHome(); }
 else if (isReaderLib(linked)) enterReader({ name: linked === S.lib ? S.libName : "" }, linked);
-else if (linked === GUEST && linkedCat) chooseLibrary(linkedCat);
+else if (linked === GUEST && linkedCat) openCatalogLink(linkedCat);
 else if (linked && linked !== GUEST) chooseLibrary(linked, linked !== S.lib || !!S.demo);
 else showHome();
 if (wantsUpdates) showUpdatesCard().querySelector("input[type=email]")?.focus();

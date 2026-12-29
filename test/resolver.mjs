@@ -182,6 +182,28 @@ await test("an Evergreen catalog gets a copy id the copier's reader agrees with 
   if (ev) for (const u of ["https://evgcatalog.kcls.org/eg/opac/record/535851", "https://evgcatalog.kcls.org/eg/opac/results?query=alien&locg=1492", "https://gapines.org/eg/opac/home?locg=1", "https://www.nccardinal.org/eg/opac/home?locg=309:12", "https://bridgeport.biblio.org/eg2/opac/home"])
     assert.equal(ev.libFromUrl(u).id, id(u));
 });
+for (const [host, name, home] of [
+  ["koegebib.dk", "KøgeBibliotekerne", "https://www.koegebib.dk/"],
+  ["billundbib.dk", "Billund Bibliotekerne", "https://billundbib.dk/"],
+  ["aakb.dk", "Aarhus Bibliotekerne", "https://www.aakb.dk/"],
+]) await test("Danish library: " + name + " opens a new search on its own site", async () => {
+  const calls = [];
+  globalThis.fetch = async url => { calls.push(String(url)); return new Response("", { status: 404 }); };
+  for (const input of [host, home + "work/870970-basis:61409211", "http://www." + host + "/user/me",
+    home + "search?q=old&facets=private#results"]) {
+    const { body } = await ask(input), cat = body.catalog;
+    assert.equal(body.name, name); assert.equal(body.unknown, false);
+    assert.equal(cat.url, home); assert.equal(cat.host, host);
+    assert.equal(cat.system, "dpl"); assert.equal(readerId(cat), "");
+    const u = new URL(searchLink(cat, "Olsen-banden på sporet & Co. [DVD]"));
+    assert.equal(u.origin + u.pathname, home + "search");
+    assert.deepEqual([...u.searchParams], [["q", "Olsen-banden på sporet & Co."]]);
+    assert.equal(u.hash, "");
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(readCatalogLink(host + ".example.org/search").system, "");
+  assert.equal(readCatalogLink("example.org/?next=" + home).system, "");
+});
 await test("an Aspen catalog that links to a sister catalog keeps its own address (Marion County, #89)", async () => {
   internet({ "https://librarycat.marionfl.org": { html: '<title>Marion County Public Library System</title><form action="/Search/Results"></form><a href="/MyAccount/Home">Account</a><a href="https://marionkids.aspendiscovery.org/">Kids catalog</a>' } }, {});
   const a = await ask("https://librarycat.marionfl.org/");
