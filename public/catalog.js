@@ -22,6 +22,7 @@ const SYSTEMS = [
   ["carl", /ls2pac\.|carlconnect|carl\.org|[a-z0-9-]+\.tlcdelivers\.com|[?#&]section=(search|home)/i],
   ["spydus", /spydus/i],
   ["open", /\/Mediensuche\/|\/Permalink\.aspx\?(id|search|searchhash)=|OCLC\.OPEN/i],   // OCLC OPEN (German/Austrian "Katalogportal")
+  ["bibliotekdk", /^https?:\/\/(?:www\.)?bibliotek\.dk(?:\/|$)/i],
   ["apollo", /biblionix\.com/i],
   ["atriuum", /booksys\.net/i],
 ];
@@ -102,6 +103,14 @@ export function readCatalogLink(input, knownSystem = "") {
     case "monguz": find = `${o}/search?p_p_id=GenericSearch_WAR_akfweb&p_p_lifecycle=1&p_p_state=normal&p_p_mode=view&_GenericSearch_WAR_akfweb_searchType=simple&term={q}&type=allFields&dbid=solr`; break;
     case "carl": find = `${o}/?section=search&term={q}`; break;
     case "spydus": find = `${o}/cgi-bin/spydus.exe/ENQ/WPAC/BIBENQ?ENTRY={q}&ENTRY_NAME=BS&ENTRY_TYPE=K&NRECS=20`; break;
+    case "bibliotekdk": {
+      // The national site ignores plain q=. Use its title field and physical film and TV formats.
+      const url = "https://bibliotek.dk/", host = "bibliotek.dk";
+      const discs = ["film (dvd)", "film (blu-ray)", "film (blu-ray 4K)", "film (blu-ray 3D)",
+        "tv-serie (dvd)", "tv-serie (blu-ray)", "tv-serie (blu-ray 4K)"];
+      find = url + "find/simpel?workTypes=movie&materialTypesSpecific=" + discs.map(encodeURIComponent).join(",") + "&q.title={q}";
+      return { url, host, key: host, system, find };
+    }
     case "open": find = `${o}/Permalink.aspx?search={q}`; break;
     default: {
       // a catalog we don't know by name: if the link is a search, put the title where the search words were
@@ -118,6 +127,7 @@ export function nameFromHost(host) {
   if (host === "beds-arena.culturalservices.net") return "Bedfordshire Libraries";
   if (host === "hagen.arena.axiell.de") return "Stadtbücherei Hagen";
   if (host === "stadtbibliothek.freiburg.de") return "Stadtbibliothek Freiburg";
+  if (host === "bibliotek.dk") return "Bibliotek.dk";
   const parts = String(host || "").toLowerCase().split(".");
   if (parts.length < 3 || !/aspendiscovery\.org$|bibliocommons\.com$/.test(host)) return "";
   const w = parts[0];

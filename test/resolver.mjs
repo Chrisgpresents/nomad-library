@@ -173,6 +173,27 @@ await test("an Apollo catalog gets a copy id the copier's reader agrees with (no
   const ap = await import("../../nomad-library-data/readers/apollo.mjs").catch(() => null);
   if (ap) for (const u of ["https://killeen.biblionix.com/catalog/", "https://sims.biblionix.com/catalog/?search_biblio=12"]) assert.equal(ap.libFromUrl(u).id, id(u));
 });
+await test("Bibliotek.dk: fresh disc searches from home, record, account and search links", async () => {
+  const home = "https://bibliotek.dk/", calls = [];
+  globalThis.fetch = async url => { calls.push(String(url)); return new Response("", { status: 404 }); };
+  for (const link of ["bibliotek.dk", "http://www.bibliotek.dk/profil/laan-og-reserveringer?tid=old",
+    home + "materiale/dune/work-of%3A870970-basis%3A61409211", home + "find/simpel?q.all=old&focus=1#results"]) {
+    const { body } = await ask(link), cat = body.catalog;
+    assert.equal(body.name, "Bibliotek.dk"); assert.equal(body.unknown, false);
+    assert.equal(cat.url, home); assert.equal(cat.system, "bibliotekdk"); assert.equal(readerId(cat), "");
+    const u = new URL(searchLink(cat, "Olsen-banden på sporet & Co. [DVD]"));
+    assert.equal(u.origin + u.pathname, home + "find/simpel");
+    assert.equal(u.searchParams.get("q.title"), "Olsen-banden på sporet & Co.");
+    assert.equal(u.searchParams.get("workTypes"), "movie");
+    assert.deepEqual(u.searchParams.get("materialTypesSpecific").split(","), ["film (dvd)", "film (blu-ray)",
+      "film (blu-ray 4K)", "film (blu-ray 3D)", "tv-serie (dvd)", "tv-serie (blu-ray)", "tv-serie (blu-ray 4K)"]);
+    assert.equal(u.searchParams.size, 3); assert.equal(u.hash, "");
+  }
+  assert.deepEqual(calls, []);
+  for (const host of ["bibliotek.dk.example.org", "minbibliotek.dk", "example.org/?next=https://bibliotek.dk/"]) {
+    assert.equal(readCatalogLink(host).system, "");
+  }
+});
 await test("an Evergreen catalog gets a copy id the copier's reader agrees with (nomad-library-data/readers/evergreen.mjs libFromUrl)", async () => {
   const id = u => readerId(readCatalogLink(u));
   assert.equal(id("https://evgcatalog.kcls.org/eg/opac/record/535851"), "evergreen.evgcatalog.kcls.org");
