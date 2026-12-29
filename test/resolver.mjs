@@ -126,6 +126,35 @@ await test("Arena portlets on other hosts keep their scope without claiming unre
     assert.equal(readerId(cat), "", "an Arena catalog nobody has tried gets Check at, not a promised copy");
   }
 });
+await test("Enterprise searches use the copy's profile, including short links and RSS hit lists", () => {
+  const host = "alsi.ent.sirsi.net", origin = "https://" + host;
+  for (const [path, locale, profile] of [
+    ["/client/MortonPLD", "en_US", "MortonPLD"],
+    ["/client/MortonPLD/search/results?qu=old", "en_US", "MortonPLD"],
+    ["/client/rss/hitlist/FPL/qu=old", "en_US", "FPL"],
+    ["/client/en_AU/eLibCat/search/results?qu=old", "en_AU", "eLibCat"],
+    ["/client/search/mylists", "en_US", "default"],
+    ["/", "en_US", "default"],
+  ]) {
+    const cat = readCatalogLink(origin + path), id = "enterprise." + host + "_" + profile.toLowerCase();
+    assert.equal(readerId(cat), id, path);
+    const base = origin + "/client/" + locale + "/" + profile + "/search/results?qu=";
+    assert.equal(cat.find, base + "{q}", path);
+    assert.equal(searchLink(readerCatalog(id, cat.url), "Chéri & Co"), base + encodeURIComponent("Chéri & Co"), path);
+  }
+});
+await test("an older Enterprise card saved with a default search still opens the selected library", () => {
+  const root = "https://bcp.ent.sirsi.net/client/";
+  const saved = { system: "enterprise", url: root + "boone/search/patronlogin", find: root + "en_US/default/search/results?qu={q}" };
+  assert.equal(searchLink(saved, "Dune"), root + "en_US/boone/search/results?qu=Dune");
+});
+await test("Enterprise preserves the catalog's spelling in links and normalizes only the copy id", () => {
+  const root = "https://demo.ent.sirsi.net/client/";
+  const cat = readCatalogLink(root + "fr_CA/Centre%20Nord/");
+  assert.equal(readerId(cat), "enterprise.demo.ent.sirsi.net_centre-nord");
+  assert.equal(searchLink(cat, "Dune"), root + "fr_CA/Centre%20Nord/search/results?qu=Dune");
+  assert.equal(searchLink(readCatalogLink(root + "en_US/"), "Dune"), root + "en_US/default/search/results?qu=Dune");
+});
 await test("a Corvina catalog gets a copy id the copier's reader agrees with (nomad-library-data/readers/corvina.mjs libFromUrl)", () => {
   const id = u => readerId(readCatalogLink(u));
   assert.equal(id("https://saman.fszek.hu/WebPac/CorvinaWeb?action=advancedsearchpage"), "corvina.saman.fszek.hu");

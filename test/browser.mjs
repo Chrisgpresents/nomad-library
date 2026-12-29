@@ -647,6 +647,27 @@ scenario("home page: one box for the catalog link, three steps, a pasted link op
   ok(page.errors.length === 0, `no page errors ${page.errors.slice(0, 1)}`);
 });
 
+scenario("Enterprise: a short Boone County link keeps Check at and title searches at Boone", async b => {
+  const root = "https://bcp.ent.sirsi.net/client/", search = root + "en_US/boone/search/results?qu=";
+  const W = world(), { page } = await newPage(b, W);
+  await page.goto(`https://${HOST}/`, { waitUntil: "domcontentloaded" });
+  await page.type("#pickInput", root + "boone");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector("#guestIntro[open]");
+  await waitCards(page, 12);
+  ok(W.wants.length === 1 && W.wants[0] === "enterprise.bcp.ent.sirsi.net_boone", "requested the Boone copy");
+  await page.click("#grid .card .cover");
+  await page.waitForSelector("#detailBody a.btn");
+  const check = await page.$eval("#detailBody a.btn", a => a.href);
+  ok(check.startsWith(search) && check.length > search.length, "Check at searches Boone for the movie");
+  await page.evaluate(() => document.querySelector("#detail").close());
+  await page.waitForFunction(() => history.state?.nl === "shelf");
+  await page.type("#q", "Dune");
+  await page.waitForSelector("#status a");
+  ok(await page.$eval("#status a", a => a.href) === search + "Dune", "whole-catalog search stays at Boone");
+  ok(!page.errors.length, "no page errors");
+});
+
 scenario("a library we cannot read yet: browse the nationwide shelf and check titles at your library", async b => {
   const W = world({ pages: { "denville.aspendiscovery.org": "<title>Denville Free Public Library</title>" } });
   const { page } = await newPage(b, W);
