@@ -208,6 +208,42 @@ await test("an Aspen catalog outside Rhode Island gets no copy id, so the site p
   const near = readCatalogLink("https://evil-oslri.net/?browseCategory=x");
   assert.equal(near.system, "aspen"); assert.equal(readerId(near), "");
 });
+for (const [host, name, home] of [
+  ["ssl.muenchen.de", "Münchner Stadtbibliothek", "www.muenchner-stadtbibliothek.de/katalog"],
+  ["stadtbibliothek-stuttgart.de", "Stadtbibliothek Stuttgart", "stadtbibliothek-stuttgart.de"],
+]) await test("aDIS: " + name + " opens a fresh title search without reading or saving the session", async () => {
+  const base = "https://" + host + "/aDISWeb/app", url = base + "/opac";
+  const requests = [];
+  globalThis.fetch = async u => { requests.push(String(u)); return new Response("", { status: 404 }); };
+  for (const input of [home, url, base + "?sp=SAK12345678", base + ";jsessionid=old?service=direct",
+    "http://" + host + "/aDISWeb/_expired123/app/opac/?q=private#old"]) {
+    const { status, body } = await ask(input);
+    assert.equal(status, 404); assert.equal(body.unknown, false);
+    assert.equal(body.vendor, "adis"); assert.equal(body.name, name);
+    assert.equal(body.catalog.url, url); assert.equal(readerId(body.catalog), "");
+    const search = new URL(searchLink(body.catalog, "Amélie & Co. [DVD]"));
+    const munich = host === "ssl.muenchen.de";
+    assert.equal(search.origin + search.pathname, munich ? base : url);
+    assert.deepEqual([...search.searchParams], [
+      ...(munich ? [["service", "direct/0/Home/$DirectLink"], ["sp", "SOPAC"]] : []),
+      ["sp", "SAKFreitext Amélie & Co."],
+    ]);
+    assert.equal(search.hash, "");
+  }
+  assert.deepEqual(requests, []);
+  globalThis.fetch = async u => {
+    requests.push(String(u));
+    return new Response('<a href="//' + host + '/aDISWeb/_expired123/app/opac">Katalog</a>');
+  };
+  assert.equal((await ask("example.org")).body.catalog.url, url);
+  assert.deepEqual(requests, ["https://example.org"], "the resolver reads the homepage alone");
+});
+await test("aDIS: limit Munich and Stuttgart searches to their library hosts", () => {
+  for (const url of ["https://stadtbibliothek-stuttgart.de.example.org/", "https://ssl.muenchen.de/other", "https://muenchen.de/",
+    "https://example.org/aDISWeb/app/opac", "https://example.org/?next=https://ssl.muenchen.de/aDISWeb/app/opac"]) {
+    assert.equal(readCatalogLink(url).system, "");
+  }
+});
 await test("a German OCLC OPEN catalog is recognized from its link, its pages, or a library website's Katalog link", async () => {
   internet({ "https://katalog.stadtbuecherei.frankfurt.de": { status: 403 } }, {});
   const a = await ask("https://katalog.stadtbuecherei.frankfurt.de/Mediensuche/Einfache-Suche?id=2461829");

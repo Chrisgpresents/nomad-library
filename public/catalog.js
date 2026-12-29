@@ -4,10 +4,14 @@
 
 import { UNDER } from "./under.js";
 
+// aDIS rules also give the public entry URL and an optional search prefix.
 const SYSTEMS = [
   // [code, test on the whole address]
   ["bibliocommons", /\.bibliocommons\.com/i],
   ["bklyn", /^https?:\/\/(discover|www)\.bklynlibrary\.org|^https?:\/\/bklynlibrary\.org/i],   // Brooklyn Public Library's own catalog
+  ["adis", /^https?:\/\/(?:www\.)?stadtbibliothek-stuttgart\.de(?:\/|$)/i, "https://stadtbibliothek-stuttgart.de/aDISWeb/app/opac"],
+  ["adis", /^https?:\/\/(?:(?:www\.)?muenchner-stadtbibliothek\.de\/(?:katalog\/?)?(?:[?#]|$)|ssl\.muenchen\.de\/(?:aDISWeb(?:[;/?#]|$)|(?:index\.html)?(?:[?#]|$)))/i,
+    "https://ssl.muenchen.de/aDISWeb/app/opac", "https://ssl.muenchen.de/aDISWeb/app?service=direct/0/Home/$DirectLink&sp=SOPAC&"],
   ["axiell", /^https?:\/\/(?:beds-arena\.culturalservices\.net|hagen\.arena\.axiell\.de|(?:www\.)?stadtbibliothek\.freiburg\.de)(?:\/|$)|\/web\/arena(?:[/?#;]|$)|_WAR_arenaportlet\b/i],
   ["enterprise", /\.sirsi\.net|\/client\/[a-z]{2}_[A-Z]{2}\b/i],   // before Aspen: Aspen's "/search/results" test matches Enterprise links too
   ["aspen", /aspendiscovery\.org|\.oslri\.net|[?&]browseCategory=|\/(Search\/Results|GroupedWork|Union\/Search|MyAccount\/Home)\b/i],
@@ -40,8 +44,9 @@ export function looksLikeCatalog(cat) {
 
 const NO_ENCORE = new Set(["catalog.npl.org", "cat.danburylibrary.org", "catalog.collierlibrary.org", "catalog.sewanee.edu", "riopl.ci.rio-rancho.nm.us",
   "catalog.lioninc.org", "innopac.kcpl.lib.in.us", "mlnapp.raleigh.lib.wv.us", "web-iii.yolocounty.org"]);   // checked 12.19.26
+const catalogRule = href => SYSTEMS.find(([, re]) => re.test(href));
 export function catalogSystem(href) {
-  return (SYSTEMS.find(([, re]) => re.test(href)) || [""])[0];
+  return catalogRule(href)?.[0] || "";
 }
 
 const arenaRoot = path => (path.match(/^((?:\/[\w.-]+)*\/web\/[\w-]+)/i) || ["", "/web/arena"])[1];
@@ -57,7 +62,7 @@ export function readCatalogLink(input, knownSystem = "") {
   const under = UNDER[u.hostname.toLowerCase().replace(/^www\./, "")];
   if (under && under !== s) return readCatalogLink(under);   // a walled catalog: use the library's open one underneath
   if (!/\.[a-z]{2,}$/i.test(u.hostname)) return null;
-  const href = u.href, system = knownSystem || catalogSystem(href);
+  const href = u.href, rule = catalogRule(href), system = knownSystem || rule?.[0] || "";
   // these libraries switched Encore off (every page a 404); their classic catalog still answers at the same address (#29)
   if (system === "encore" && NO_ENCORE.has(u.hostname.toLowerCase())) return readCatalogLink(`https://${u.hostname}/search/X`, "sierra");
   const o = u.origin, p = u.pathname, qp = u.searchParams;
@@ -89,6 +94,13 @@ export function readCatalogLink(input, knownSystem = "") {
       const pre = (p.match(/^(.*?\/CorvinaWeb)/i) || ["", "/WebPac/CorvinaWeb"])[1];
       find = `${o}${pre}?action=find&index0=ZUTY&text0={q}&textlogic0=and&pagesize=10`; break;
     }
+    case "adis": {
+      // aDISWeb can put the session in the path as well as the query. Always use the library's public entry point.
+      if (rule?.[0] !== "adis") return null;
+      const [, , url, search = url + "?"] = rule;
+      const host = new URL(url).hostname.replace(/^www\./, "");
+      return { url, host, key: host, system, find: search + "sp=SAKFreitext%20{q}" };
+    }
     case "axiell": {
       // Arena search and record links can carry a visitor's Wicket session. Keep only the portal path.
       if (u.username || u.password) return null;
@@ -116,6 +128,8 @@ export function readCatalogLink(input, knownSystem = "") {
 // Only hosted catalogs carry the library's own name in the address, so anything else stays unnamed.
 export function nameFromHost(host) {
   if (host === "beds-arena.culturalservices.net") return "Bedfordshire Libraries";
+  if (host === "ssl.muenchen.de") return "Münchner Stadtbibliothek";
+  if (host === "stadtbibliothek-stuttgart.de") return "Stadtbibliothek Stuttgart";
   if (host === "hagen.arena.axiell.de") return "Stadtbücherei Hagen";
   if (host === "stadtbibliothek.freiburg.de") return "Stadtbibliothek Freiburg";
   const parts = String(host || "").toLowerCase().split(".");

@@ -135,6 +135,7 @@ async function newPage(browser, W, { ctx, seedState, idbBroken, viewport, askEma
       W.reqs.push(u.pathname);
       if (u.pathname.startsWith("/api/")) {
         const p = u.pathname;
+        if (p === "/api/me" && req.method() === "GET" && W.meReady) await W.meReady;
         if (p === "/api/me") { if (req.method() === "PUT") { const b = JSON.parse(req.postData() || "{}"); W.puts.push(b); if (W.me.uid) W.me.data = b.data; return done(200, '{"ok":true}'); } return done(200, JSON.stringify(W.me)); }
         if (p === "/api/libs") return done(200, JSON.stringify(W.libs));
         if (p === "/api/library") { const r = await realLibraryApi(W, u.href); return done(r.status, r.body); }
@@ -939,6 +940,55 @@ scenario("a shared link shows a library name, not our id", async b => {
   ok(await btn("vega.sdpl.na5.iiivega.com") === "San Diego Public Library", "the name its copy carries");
   const p = await btn("polaris.catalog.phoenixpubliclibrary.org"), v = await btn("vega.acpl.na4.iiivega.com");
   ok(p === "phoenixpubliclibrary.org" && v === "acpl", `else its short address (${p}, ${v})`);
+});
+
+scenario("aDIS: Stuttgart opens fresh title links without sending or saving the pasted session", async b => {
+  const W = world(), { page } = await newPage(b, W, { viewport: { width: 390, height: 844 } });
+  // Munich was open on the other device. Its account response arrives after the visitor opens Stuttgart.
+  const guest = { catalog: { host: "ssl.muenchen.de", url: "https://ssl.muenchen.de/aDISWeb/app/opac" } };
+  W.me = { uid: "test", data: { lib: "shelf", guest, libs: [{ lib: "shelf", guest }] } };
+  let release;
+  W.meReady = new Promise(resolve => { release = resolve; });
+  const home = "https://stadtbibliothek-stuttgart.de/aDISWeb/app/opac";
+  const sent = [];
+  page.on("request", r => sent.push(r.url() + (r.postData() || "")));
+  await page.goto(`https://${HOST}/`, { waitUntil: "domcontentloaded" });
+  await page.type("#pickInput", home.replace("/app", "/_expired123/app") + "/?sp=privateSearch");
+  await page.evaluate(() => document.querySelector("#pickForm").requestSubmit());
+  await page.waitForSelector("#guestIntro[open]");
+  const intro = await page.$eval("#guestIntro", e => e.textContent);
+  ok(/Check at Stadtbibliothek Stuttgart/.test(intro) && /other libraries/.test(intro) && !/copying|within the hour/.test(intro), "explains the popular shelf and how to search Stuttgart");
+  await waitCards(page, 12);
+  release();
+  await page.waitForFunction(() => document.querySelector("#acctBtn").textContent === "Account");
+  ok(await page.$eval("#libBtn", e => e.textContent) === "Stadtbibliothek Stuttgart", "a slow account response keeps the selected library");
+  const saved = await page.evaluate(() => JSON.stringify(localStorage));
+  ok(!/expired123|privateSearch/.test(sent.join(" ") + saved + page.url()), "the session and old search stay out of requests, storage and shared links");
+  ok(new URL(page.url()).searchParams.get("catalog") === home && W.requests[0]?.url === home, "shares and counts the clean catalogue address");
+  ok(!W.wants.length && !(await page.$("#grid .avail")), "no copy request or made-up availability");
+  await page.type("#q", "Dune");
+  await page.waitForSelector("#status a");
+  ok(await page.$eval("#status a", a => a.href) === home + "?sp=SAKFreitext%20Dune", "the search above the films still opens Dune in Stuttgart");
+  await page.click("#grid .card .cover");
+  await page.waitForSelector("#detailBody a.btn");
+  const [url, rel] = await page.$eval("#detailBody a.btn", a => [a.href, a.rel]);
+  ok(url.startsWith(home + "?sp=SAKFreitext%20") && /dune/i.test(url) && rel === "noopener noreferrer", "a film opens its own search in the catalogue");
+});
+
+scenario("aDIS: a signed-in visitor gets a clean link for an unnamed Munich card", async b => {
+  const old = "https://ssl.muenchen.de/aDISWeb/app;jsessionid=expired123?sp=privateSearch";
+  const guest = { catalog: { host: "ssl.muenchen.de", url: old, system: "", find: "" } };
+  const data = { lib: "shelf", guest, libs: [{ lib: "shelf", guest }] };
+  const { page } = await newPage(b, world({ me: { uid: "test", data } }));
+  await page.evaluateOnNewDocument(key => localStorage.setItem(key, "1"), "nl-req-" + old.toLowerCase());
+  await page.goto(`https://${HOST}/`, { waitUntil: "domcontentloaded" });
+  await openSaved(page); await waitCards(page);
+  ok(await page.$eval("#libBtn", e => e.textContent) === "Münchner Stadtbibliothek", "a missing library name is filled in");
+  ok(!/expired123|privatesearch/i.test(await page.evaluate(() => JSON.stringify(localStorage))), "cleans the account card and the old daily counter");
+  await page.type("#q", "Dune");
+  await page.waitForSelector("#status a");
+  const link = new URL(await page.$eval("#status a", a => a.href));
+  ok(link.host === "ssl.muenchen.de" && link.searchParams.getAll("sp").join("|") === "SOPAC|SAKFreitext Dune", "Munich keeps both search parameters");
 });
 
 scenario("finding your library: paste any catalog link or website, no second paste", async b => {
