@@ -9,6 +9,7 @@ const SYSTEMS = [
   ["bibliocommons", /\.bibliocommons\.com/i],
   ["bklyn", /^https?:\/\/(discover|www)\.bklynlibrary\.org|^https?:\/\/bklynlibrary\.org/i],   // Brooklyn Public Library's own catalog
   ["axiell", /^https?:\/\/(?:beds-arena\.culturalservices\.net|hagen\.arena\.axiell\.de|(?:www\.)?stadtbibliothek\.freiburg\.de)(?:\/|$)|\/web\/arena(?:[/?#;]|$)|_WAR_arenaportlet\b/i],
+  ["dpl", /^https?:\/\/(?:www\.)?(?:koegebib|billundbib|aakb)\.dk(?:\/|$)/i],   // A pasted title like "Koharu" must not be mistaken for a Koha catalog.
   ["enterprise", /\.sirsi\.net|\/client\/[a-z]{2}_[A-Z]{2}\b/i],   // before Aspen: Aspen's "/search/results" test matches Enterprise links too
   ["aspen", /aspendiscovery\.org|\.oslri\.net|[?&]browseCategory=|\/(Search\/Results|GroupedWork|Union\/Search|MyAccount\/Home)\b/i],
   ["vega", /iiivega\.com/i],
@@ -23,7 +24,6 @@ const SYSTEMS = [
   ["spydus", /spydus/i],
   ["open", /\/Mediensuche\/|\/Permalink\.aspx\?(id|search|searchhash)=|OCLC\.OPEN/i],   // OCLC OPEN (German/Austrian "Katalogportal")
   ["apollo", /biblionix\.com/i],
-  ["dpl", /^https?:\/\/(?:www\.)?(?:koegebib|billundbib|aakb)\.dk(?:\/|$)/i],
   ["atriuum", /booksys\.net/i],
 ];
 

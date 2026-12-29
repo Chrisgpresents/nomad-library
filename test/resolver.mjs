@@ -190,7 +190,7 @@ for (const [host, name, home] of [
   const calls = [];
   globalThis.fetch = async url => { calls.push(String(url)); return new Response("", { status: 404 }); };
   for (const input of [host, home + "work/870970-basis:61409211", "http://www." + host + "/user/me",
-    home + "search?q=old&facets=private#results"]) {
+    home + "search?q=old&facets=private#results", home + "search?q=Koharu"]) {
     const { body } = await ask(input), cat = body.catalog;
     assert.equal(body.name, name); assert.equal(body.unknown, false);
     assert.equal(cat.url, home); assert.equal(cat.host, host);
