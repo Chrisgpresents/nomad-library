@@ -5,6 +5,7 @@
 import { UNDER } from "./under.js";
 
 const SYSTEMS = [
+  ["bibliotekdk", /^https?:\/\/(?:www\.)?bibliotek\.dk(?:\/|$)/i],   // A pasted title like "Koharu" must not be mistaken for a Koha catalog.
   // [code, test on the whole address]
   ["bibliocommons", /\.bibliocommons\.com/i],
   ["bklyn", /^https?:\/\/(discover|www)\.bklynlibrary\.org|^https?:\/\/bklynlibrary\.org/i],   // Brooklyn Public Library's own catalog
@@ -22,7 +23,6 @@ const SYSTEMS = [
   ["carl", /ls2pac\.|carlconnect|carl\.org|[a-z0-9-]+\.tlcdelivers\.com|[?#&]section=(search|home)/i],
   ["spydus", /spydus/i],
   ["open", /\/Mediensuche\/|\/Permalink\.aspx\?(id|search|searchhash)=|OCLC\.OPEN/i],   // OCLC OPEN (German/Austrian "Katalogportal")
-  ["bibliotekdk", /^https?:\/\/(?:www\.)?bibliotek\.dk(?:\/|$)/i],
   ["apollo", /biblionix\.com/i],
   ["atriuum", /booksys\.net/i],
 ];

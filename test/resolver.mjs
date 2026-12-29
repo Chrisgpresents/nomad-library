@@ -177,7 +177,8 @@ await test("Bibliotek.dk: fresh disc searches from home, record, account and sea
   const home = "https://bibliotek.dk/", calls = [];
   globalThis.fetch = async url => { calls.push(String(url)); return new Response("", { status: 404 }); };
   for (const link of ["bibliotek.dk", "http://www.bibliotek.dk/profil/laan-og-reserveringer?tid=old",
-    home + "materiale/dune/work-of%3A870970-basis%3A61409211", home + "find/simpel?q.all=old&focus=1#results"]) {
+    home + "materiale/dune/work-of%3A870970-basis%3A61409211", home + "find/simpel?q.all=old&focus=1#results",
+    home + "find/simpel?q.title=Koharu"]) {
     const { body } = await ask(link), cat = body.catalog;
     assert.equal(body.name, "Bibliotek.dk"); assert.equal(body.unknown, false);
     assert.equal(cat.url, home); assert.equal(cat.system, "bibliotekdk"); assert.equal(readerId(cat), "");
