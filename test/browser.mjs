@@ -248,6 +248,17 @@ scenario("cold first visit, large real catalog: usable shelf time, then search/f
   ok(page.errors.length === 0, `no page errors ${page.errors.slice(0, 1)}`);
 });
 
+scenario("a few old titles kept at the end don't make the whole shelf's date old (Las Vegas)", async b => {
+  const full = Date.UTC(2026, 9, 23, 12), read = Date.UTC(2026, 11, 27, 18);
+  const body = zlib.gzipSync(JSON.stringify({ ver: read, finished: read, full, adds: [[read, 390]], total: 400, sc: "", rows: makeRows("bclsnj", 400) }));
+  const { page } = await newPage(b, world({ snap: { bclsnj: { body } }, availDown: true }));
+  await page.goto(`https://${HOST}/`, { waitUntil: "domcontentloaded" });
+  await pickLibrary(page, "bclsnj"); await waitCards(page, 12);
+  await page.waitForFunction(() => /titles/.test(document.querySelector("#status").textContent), { timeout: 20000 });
+  const st = await status(page);
+  ok(/updated Dec 27/.test(st) && !/shelf status as of/.test(st), `most of it was read on Dec 27, so that's the date ("${st.slice(0, 90)}")`);
+});
+
 scenario("shelf status says how old it is when the live check can't answer", async b => {
   const full = Date.UTC(2026, 9, 24, 12), top = Date.UTC(2026, 10, 21, 18);
   const old = makeRows("bclsnj", 400), fresh = makeRows("bclsnj", 10, { prefix: "NEW" }).map((r, i) => (r[0] = `SbclsnjC9${i}000`, r[3] = "d", r));
@@ -860,6 +871,7 @@ scenario("a Vega catalog: not copied yet = popular shelf + one copy request, the
   await p3.click("#grid .card .cover"); await sleep(400);
   const t3 = await p3.$eval("#detailBody", e => e.textContent);
   ok(!/All checked out|Get in line|Place a hold/.test(t3) && /See it at/.test(t3), "movie page: no shelf status, a plain 'See it at' link");
+  ok(await p3.$$eval("#detailBody a", a => a.some(x => /lima\.tlcdelivers\.com\/\?section=resource&resourceid=/.test(x.href))), "a CARL link opens the record on old versions too (?section=)");
   // a BiblioCommons library read through its own catalog, whose copy forgot to say it has no shelf status (#110)
   W.snap.acl = { body: zlib.gzipSync(JSON.stringify({ ver: Date.now(), finished: Date.now(), total: 60, sc: "", src: "sierra", rows: naRows })) };
   W.libs.push(["acl", "Allegheny County Libraries"]);
@@ -869,6 +881,16 @@ scenario("a Vega catalog: not copied yet = popular shelf + one copy request, the
   ok((await p4.$$("#grid .avail")).length === 0, "not one title on the shelf in the whole copy: no 'All out' labels (#110)");
   await p4.click("#grid .card .cover"); await sleep(400);
   ok(!/All checked out|all out/.test(await p4.$eval("#detailBody", e => e.textContent)), "and the movie page doesn't say checked out");
+  // a handful on the shelf out of thousands is no shelf status either (Eastern Shore MD: 4 of 28,050); a real shelf keeps its labels
+  for (const [lib, onShelf, want] of [["few", 2, false], ["some", 30, true]]) {
+    const rows = makeRows(lib, 1500).map((r, i) => { r[6] = i < onShelf ? 1 : 0; return r; });
+    W.snap[lib] = { body: zlib.gzipSync(JSON.stringify({ ver: Date.now(), finished: Date.now(), total: 1500, sc: "", src: "sierra", rows })) };
+    W.libs.push([lib, lib + " Library"]);
+    const { page: p5 } = await newPage(b, W);
+    await p5.goto(`https://${HOST}/?lib=${lib}`, { waitUntil: "domcontentloaded" });
+    await waitCards(p5, 12);
+    ok(((await p5.$$("#grid .avail")).length > 0) === want, `${onShelf} of 1,500 on the shelf: ${want ? "a real shelf status, shown" : "no 'All out' labels"}`);
+  }
 });
 
 scenario("a disc without a picture shows the film's usual disc from the same library's cover service", async b => {

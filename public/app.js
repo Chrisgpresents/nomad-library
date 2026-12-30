@@ -158,7 +158,9 @@ const isMine = () => S.lib === MINE;
 const noAvail = () => isGuest() || (!isMine() && SNAP?.lib === S.lib && !!SNAP?.na);
 // A copy where not one title is on the shelf has no shelf status, whatever its "na" says: libraries read through their
 // own catalog lost that flag, and Allegheny's 69,000 titles all said checked out (#110).
-const noShelf = d => !!d.na || (d.rows.length > 50 && !d.rows.some(x => x[6]));
+// A handful on the shelf out of thousands is the same thing: Eastern Shore MD had 4 of 28,050, Fairfax VA 5 of 5,552, and
+// every other movie there said "All out" (12.28.26).
+const noShelf = d => { if (d.na) return true; let n = 0; for (const x of d.rows) if (x[6]) n++; return d.rows.length > 50 && n < Math.max(1, d.rows.length >= 1000 ? d.rows.length * 0.002 : 1); };
 // in All my libraries: nobody is known to have it in, and at least one of them can't say
 const unknownShelf = r => !r.avail && (r.eds || [r]).some(e => e.na);
 const guestKey = cat => cat?.key || cat?.host;
@@ -649,8 +651,9 @@ const coverUrl = (c, sc) => {
   return `https://secure.syndetics.com/index.aspx?isbn=${isbn}/LC.JPG&client=${encodeURIComponent(sc)}&type=xw12&oclc=${oclc}&upc=${upc}`;
 };
 // Polaris opens a record only with pos=1 in the link ("title.aspx?cn=N" lands on the catalog's search page). Copies
-// made before 12.2.26 carry the old link, so it is completed here.
-const recLink = rec => rec && /\/search\/title\.aspx\?/i.test(rec) && !/[?&]pos=/.test(rec) ? rec.replace(/([?&])cn=/, "$1pos=1&cn=") : rec;
+// made before 12.2.26 carry the old link, so it is completed here. CARL 3.7 (Los Angeles, Volusia, Loudoun) shows an empty
+// page for "/#section=resource" links; every version opens "/?section=resource" (12.27.26).
+const recLink = rec => rec && /\/#section=resource&/.test(rec) ? rec.replace("/#section=", "/?section=") : rec && /\/search\/title\.aspx\?/i.test(rec) && !/[?&]pos=/.test(rec) ? rec.replace(/([?&])cn=/, "$1pos=1&cn=") : rec;
 // 4K Ultra HD: newer copies say so in the platform field; older ones only where the title still has the note (#20)
 const UHD = /\b4k\b(?! (?:digital |film )?(?:restor|remaster|scan))|\buhd\b|ultra[ -]?hd/i;
 const deent = s => /&#x?[0-9a-f]+;/i.test(s) ? s.replace(/&#x([0-9a-f]{1,5});/gi, (m, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d{1,6});/g, (m, n) => String.fromCodePoint(+n)) : s;
@@ -771,6 +774,15 @@ function statusTimes(d) {
   let i = 0, b = 0, end = adds.length ? adds[0][1] : 0;
   return () => { while (b < adds.length && i >= end) { b++; end += b < adds.length ? adds[b][1] : 0; } i++; return b < adds.length ? adds[b][0] : full; };
 }
+// The one date the shelf line names: when most of the titles were read. A few new titles on top of an older copy don't make it
+// newer, and a few old ones kept at the end don't make it older (Las Vegas: 45,272 titles of Dec 27, 1,897 games of Oct 23).
+function shelfDate(d) {
+  const at = statusTimes(d), n = new Map();
+  for (let i = 0; i < d.rows.length; i++) { const t = at(); n.set(t, (n.get(t) || 0) + 1); }
+  let best = d.full || d.finished, most = 0;
+  for (const [t, c] of n) if (c > most) { best = t; most = c; }
+  return best;
+}
 const asOf = t => t ? new Date(t).toLocaleDateString(germanArena() ? "de-DE" : "en-US", { month: "short", day: "numeric" }) : "";
 
 function buildSnap(lib, d) {
@@ -783,7 +795,7 @@ function buildSnap(lib, d) {
   }
   if (d.name && lib === S.lib && !S.libName) { S.libName = d.name; $("#libBtn").textContent = d.name; rememberLib(); }
   if (d.sc && films.some(r => !r.img && r.imdb)) loadAlt().then(fillCovers);
-  return { lib, ver: d.ver || d.finished, finished: d.finished, shelfAt: d.full || d.finished, films: merge(films, seenF), games, na: noShelf(d) };
+  return { lib, ver: d.ver || d.finished, finished: d.finished, shelfAt: shelfDate(d), films: merge(films, seenF), games, na: noShelf(d) };
 }
 
 // Everyone asking for the same library shares one attempt; a failed attempt is remembered for 5 minutes so
@@ -804,7 +816,7 @@ async function openMine() {
       else { const r = await fetchStatic(e.lib); if (r.d) { d = r.d; idbPut(e.lib, d); } else wantCopy(e.lib); }
     } catch {}
     if (!d) { missing.push(e.name || e.lib); return; }
-    finished = Math.min(finished, d.finished); shelfAt = Math.min(shelfAt, d.full || d.finished);
+    finished = Math.min(finished, d.finished); shelfAt = Math.min(shelfAt, shelfDate(d));
     const at = statusTimes(d), na = noShelf(d);
     for (const x of d.rows) {
       const r = fromRow(x, e.lib, d.sc, d.rec);
