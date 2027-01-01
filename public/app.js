@@ -1,7 +1,7 @@
 // Nomad Library: any BiblioCommons library's movies on one browsable shelf.
 // The server only relays the library's catalog. Ratings, sorting and your lists
 // all happen here in the browser, which keeps the site free to run.
-import { readCatalogLink, searchLink, isReaderLib, readerId, readerCatalog, readerUrl } from "/catalog.js";
+import { readCatalogLink, searchLink, isReaderLib, readerId, readerCatalog, readerUrl, nameFromHost } from "/catalog.js";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -152,6 +152,25 @@ const score = r => germanArena() ? r.r.toFixed(1).replace(".", ",") : r.r.toFixe
 const badgeHTML = r => (r.r && r.v >= 50 ? `<span class="badge"><b>★</b> ${score(r)}</span>` : "");
 // Guest mode: the visitor's library is one we cannot read yet, so they browse the nationwide shelf and check titles at their library.
 const GUEST = "shelf";
+// Older aDIS cards saved the whole session URL. Fix them before sharing, searching or syncing.
+function restoreAdis(data) {
+  let changed = false;
+  for (const e of [data, ...data.libs]) {
+    const old = e?.guest?.catalog;
+    if (!old?.url || old.system) continue;
+    const cat = readCatalogLink(old.url);
+    if (cat?.system !== "adis") continue;
+    e.guest.catalog = cat;
+    e.guest.name ||= nameFromHost(cat.host);
+    if (e !== data) e.name ||= e.guest.name;
+    else if (e.lib === GUEST) e.libName ||= e.guest.name;
+    // Older daily request counters used the full pasted URL as a key.
+    try { localStorage.removeItem("nl-req-" + old.url.toLowerCase()); } catch {}
+    changed = true;
+  }
+  return changed;
+}
+if (restoreAdis(S)) store.set(S);
 const isGuest = () => S.lib === GUEST;
 const isMine = () => S.lib === MINE;
 // no shelf status to show: guests, and copies from catalogs that don't report it (snap "na", e.g. older LS2 PAC)
@@ -1477,12 +1496,14 @@ async function refreshMe() {
 function mergeIn(data, signingIn = false) {
   if (!data) return;
   S.faves = signingIn ? { ...(data.faves || {}), ...S.faves } : { ...(data.faves || {}) };
-  // Your account's library wins over whatever this device was last browsing.
-  if (data.lib) { S.lib = data.lib; S.libName = data.libName; S.demo = false; if (data.lib === GUEST) S.guest = data.guest || S.guest || {}; }
+  // Keep Check at on the branch already on screen when an account finishes loading.
+  const openBranch = !signingIn && isGuest() && guestCatalog()?.key && !$("#shelf").hidden;
+  if (data.lib && !openBranch) { S.lib = data.lib; S.libName = data.libName; S.demo = false; if (data.lib === GUEST) S.guest = data.guest || S.guest || {}; }
   if (Array.isArray(data.libs)) {
     if (signingIn) { const have = new Set(data.libs.map(libKey)); S.libs = [...data.libs, ...S.libs.filter(e => !have.has(libKey(e)))].slice(-12); }
     else S.libs = data.libs;
   }
+  restoreAdis(S);
   rememberLib();
   if (isMine() && readableLibs().length < 2) { const e = S.libs[0]; if (e) { S.lib = e.lib; S.libName = e.name; if (e.lib === GUEST) S.guest = e.guest; } }
   if (data.watch || !signingIn) S.watch = data.watch || S.watch;
@@ -1763,7 +1784,14 @@ function guestIntro() {
   const cat = guestCatalog(), key = "nl-intro-" + (cat?.host || "none");
   try { if (localStorage.getItem(key)) return; localStorage.setItem(key, "1"); } catch {}
   const at = libLabel(), owner = S.libName ? S.libName + (/s$/i.test(S.libName) ? "'" : "'s") : "your library's";
-  if (germanArena()) {
+  if (cat?.system === "adis") {
+    $("#guestIntroBody").innerHTML = `<div class="in acct-body"><button class="x" data-close aria-label="Close">×</button>
+      <h2>${esc(at)}</h2>
+      <p>We can't show this library's collection yet. These popular movies come from other libraries.</p>
+      <p>Choose a movie and tap <b>Check at ${esc(at)}</b> to search for it. Look for DVD or Blu-ray in the catalog results.</p>
+      <button class="btn" type="button" data-close style="width:100%;margin-top:6px">Show me the movies</button>
+      ${emailFormHTML("library", { label: "Email me if this library's movies become available here", button: "Notify me" })}</div>`;
+  } else if (germanArena()) {
     $("#guestIntroBody").innerHTML = `<div lang="de" class="in acct-body"><button class="x" data-close aria-label="Schließen">×</button>
       <h2>${esc(S.libName || "Deine Bibliothek")}</h2>
       <p>${S.guest?.noCopy ? "Der DVD-Bestand kann derzeit nicht geladen werden." : "Wir laden den DVD-Bestand. Das kann mehrere Tage dauern. Sobald die Liste fertig ist, erscheint sie automatisch hier."}</p>
@@ -1871,6 +1899,7 @@ async function chooseLibrary(q, demo = false) {
     // Keep Wicket sessions and personal searches out of the resolver URL. The portlet names Arena on custom hosts.
     const cat = readCatalogLink(q);
     if (cat?.system === "axiell") q = cat.url + "?p_p_id=searchResult_WAR_arenaportlet";
+    if (cat?.system === "adis") q = cat.url;   // never send the session in the pasted path
     const info = await api("/api/library?q=" + encodeURIComponent(q));
     clearTimeout(looking); $("#pickErr").textContent = "";
     S.lib = info.slug; S.libName = info.name; S.demo = demo; S.shelf = "all"; S.sort = ""; clearFilter("all"); S.fmt = "all";

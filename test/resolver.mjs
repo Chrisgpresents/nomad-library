@@ -88,6 +88,28 @@ await test("Corvina WebPac and the Monguz portal (Szabó Ervin Library, Budapest
   const h = await ask("fszek.hu");
   assert.equal(h.body.vendor, "monguz"); assert.match(h.body.catalog.find, /term=\{q\}/);
 });
+await test("aDIS: VÖBB Berlin opens a fresh search and discards the pasted session", async () => {
+  const url = "https://www.voebb.de/aDISWeb/app/prod00", requests = [];
+  globalThis.fetch = async u => { requests.push(String(u)); return new Response("", { status: 404 }); };
+  for (const input of ["voebb.de", url, url + "?sp=SAK34814746", url + ";jsessionid=old?service=direct",
+    "http://voebb.de/aDISWeb/_expired123/app/prod00/?q=private#old"]) {
+    const { status, body } = await ask(input);
+    assert.equal(status, 404); assert.equal(body.unknown, false);
+    assert.equal(body.vendor, "adis"); assert.equal(body.name, "VÖBB Berlin");
+    assert.equal(body.catalog.url, url); assert.equal(readerId(body.catalog), "");
+    assert.equal(searchLink(body.catalog, "Amélie & Co. [DVD]"), url + "?sp=SAKFreitext%20Am%C3%A9lie%20%26%20Co.");
+  }
+  assert.deepEqual(requests, []);
+  globalThis.fetch = async u => {
+    requests.push(String(u));
+    return new Response('<a href="//www.voebb.de/aDISWeb/_expired123/app/prod00">Katalog</a>');
+  };
+  assert.equal((await ask("example.org")).body.catalog.url, url);
+  assert.deepEqual(requests, ["https://example.org"], "the resolver reads the homepage alone");
+  for (const input of ["https://voebb.de.example.org/", "https://example.org/aDISWeb/app/prod00", "https://example.org/?next=" + url]) {
+    assert.equal(readCatalogLink(input).system, "");
+  }
+});
 const arena = await import("../../nomad-library-data/readers/axiell.mjs").catch(() => null);
 for (const [host, path, name] of [
   ["beds-arena.culturalservices.net", "/web/arena/search", "Bedfordshire Libraries"],

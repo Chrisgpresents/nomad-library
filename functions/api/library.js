@@ -80,6 +80,11 @@ async function fromWebsite(ctx, input) {
     const links = [];
     for (const m of first.html.slice(0, 200000).matchAll(/<a\s[^>]*?href=["']([^"'#][^"']*)["'][^>]*>([^<]{0,80})/gi)) {
       const href = decode(m[1]), text = m[2];
+      // Never follow a library's aDISWeb link with an embedded session.
+      if (/\/aDISWeb\//i.test(href)) {
+        const catalog = readCatalogLink(href);
+        if (catalog?.system === "adis") return { catalog, name };
+      }
       if (/^(mailto|tel|javascript):/i.test(href)) continue;
       let abs; try { abs = new URL(href, finalUrl).href; } catch { continue; }
       if (/catalog|katalog|mediensuche|opac|search the|find (books|a book|materials)|library catalog|discover/i.test(text + " " + href) && !SOCIAL.test(abs) && !links.includes(abs)) links.push(abs);
