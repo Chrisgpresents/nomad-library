@@ -130,6 +130,11 @@ async function newPage(browser, W, { ctx, seedState, idbBroken, viewport, askEma
         return done(f.status || 200, f.body ?? Buffer.alloc(0), f.type || "application/gzip");
       }
       if (u.hostname.includes("syndetics") && W.pics) { W.coverReqs.push(u.search); if (W.pics.some(n => u.search.includes(n))) return done(200, fs.readFileSync(path.join(PUBLIC, "icons/icon-192.png")), "image/png"); }
+      if (u.hostname.includes("contentcafe") && W.cafe) {   // value -> how many errors before the picture ("blank": no cover)
+        const v = u.searchParams.get("Value"), k = (W.cafeReqs[v] = (W.cafeReqs[v] || 0) + 1);
+        if (W.cafe[v] === "blank") return done(200, GIF, "image/gif");
+        return k > (W.cafe[v] ?? 0) ? done(200, fs.readFileSync(path.join(PUBLIC, "icons/icon-192.png")), "image/png") : done(200, "UserID is not set to active.", "text/plain");
+      }
       if (u.pathname === "/ix/covers.json") { W.altReqs = (W.altReqs || 0) + 1; return done(200, JSON.stringify(W.alt || {})); }
       if (u.hostname !== HOST) return u.pathname.match(/\.(gif|jpe?g|png)$/i) || u.hostname.includes("syndetics") ? done(200, GIF, "image/gif") : done(204, "");
       W.reqs.push(u.pathname);
@@ -857,6 +862,29 @@ scenario("a disc without a picture shows the film's usual disc from the same lib
   ok(W.coverReqs.every(q => /client=alphacl/.test(q)), "every picture was asked with this library's account");
   await page.click('#grid .card[data-id="SalphaC35"] .cover'); await sleep(500);
   ok((await page.$eval("#detailBody .cover", e => e.className + (e.querySelector("img")?.src || ""))).includes("111111111111"), "the movie page shows the same picture");
+  ok(page.errors.length === 0, `no page errors ${page.errors.slice(0, 1)}`);
+});
+
+scenario("a Content Cafe cover that answers an error is asked again, twice at most", async b => {
+  const rows = makeRows("alpha", 20).map((x, i) => { x[5] = `https://contentcafe2.btol.com/ContentCafe/Jacket.aspx?Return=T&Type=S&Value=8000000000${String(i).padStart(2, "0")}&userID=A&password=B`; return x; });
+  const v = i => `8000000000${String(i).padStart(2, "0")}`;
+  const W = world({ snap: { alpha: { body: zlib.gzipSync(JSON.stringify({ ver: Date.now(), finished: Date.now(), total: 20, sc: "", rows })) } },
+    cafe: { [v(19)]: 1, [v(18)]: 2, [v(17)]: 99, [v(16)]: "blank" }, cafeReqs: {} });
+  const { page } = await newPage(b, W);
+  await page.evaluateOnNewDocument(() => { window.__nlCoverMs = [1500, 1500]; });
+  await page.goto(`https://${HOST}/?lib=alpha`, { waitUntil: "domcontentloaded" });
+  await waitCards(page, 20);
+  const box = i => page.$eval(`#grid .card[data-id="SalphaC${i}"] .cover`, e => [e.className.replace("cover", "").trim(), e.querySelector("img")?.src || ""]);
+  await page.evaluate(() => document.querySelectorAll("#grid img").forEach(i => { i.loading = "eager"; }));
+  await sleep(700);
+  ok(/none/.test((await box(19))[0]), "the title card shows while it waits");
+  await sleep(4500);
+  const a = await box(19), c = await box(18), dead = await box(17), blank = await box(16), fine = await box(15);
+  ok(/got/.test(a[0]) && !/none/.test(a[0]), `the picture shows after 1 error (${a[0]})`);
+  ok(/got/.test(c[0]), `and after 2 (${c[0]})`);
+  ok(/none/.test(dead[0]) && !dead[1] && W.cafeReqs[v(17)] === 3, `an account that's off is left alone after 3 requests (${W.cafeReqs[v(17)]})`);
+  ok(/none/.test(blank[0]) && !blank[1] && W.cafeReqs[v(16)] === 1, `a blank means no cover: asked once (${W.cafeReqs[v(16)]})`);
+  ok(/got/.test(fine[0]) && W.cafeReqs[v(15)] === 1, "a picture that loads is asked once");
   ok(page.errors.length === 0, `no page errors ${page.errors.slice(0, 1)}`);
 });
 

@@ -229,9 +229,19 @@ const altUrls = r => (ALT?.[String(r.imdb).replace(/^tt0*/, "")] || "").split(",
   ? `https://secure.syndetics.com/index.aspx?isbn=${n}/LC.JPG&client=${altClient(r)}&type=xw12&oclc=&upc=` : `https://secure.syndetics.com/index.aspx?isbn=/LC.JPG&client=${altClient(r)}&type=xw12&oclc=&upc=${n}`);
 window.coverGot = i => {
   if (i.naturalWidth < 20 || isStandIn(i)) return coverBad(i);
-  i.parentNode.classList.add("got");
+  i.parentNode.classList.remove("none"); i.parentNode.classList.add("got");
   if (i.dataset.alt) { const r = rowsById.get(i.dataset.rec); if (r) r.img = i.src; }   // the movie page then shows it at once
 };
+// Content Cafe answers the same link with an error one moment and the picture the next, in stretches of up to half a minute
+// (Brownsburg, 1.1.27). The title card shows meanwhile and the link is asked again, twice at most. A blank picture is a real "no cover".
+const COVER_AGAIN = window.__nlCoverMs || [12000, 30000];
+function askAgain(i) {
+  const n = +i.dataset.again || 0;
+  if (n >= COVER_AGAIN.length || i.naturalWidth || !/^https:\/\/contentcafe\d*\.btol\.com\//i.test(i.src)) return false;
+  i.parentNode?.classList.add("none"); i.dataset.again = n + 1;
+  setTimeout(() => { if (i.isConnected) i.src = i.src.replace(/&again=\d+$/, "") + "&again=" + (n + 1); }, COVER_AGAIN[n]);
+  return true;
+}
 window.coverBad = async i => {
   const r = rowsById.get(i.dataset.rec), box = i.parentNode, n = +i.dataset.alt || 0;
   if (r && n < 2 && canAlt(r)) {
@@ -239,6 +249,7 @@ window.coverBad = async i => {
     const next = altUrls(r)[n];
     if (next && i.isConnected) { i.dataset.alt = n + 1; i.src = next; return; }
   }
+  if (askAgain(i)) return;
   box?.classList.add("none"); i.remove();
 };
 // cards drawn before the list arrived, for titles with no cover link of their own
