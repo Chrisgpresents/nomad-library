@@ -67,6 +67,7 @@ npm test              # needs Google Chrome; the network is mocked
 - `public/catalog.js` (used by the page and by `functions/api/library.js`) reads a catalog link, names its system (Aspen, Vega, Encore, Polaris, SirsiDynix Enterprise, Evergreen, Koha, Sierra, CARL, Spydus, Apollo, Atriuum, Corvina, Monguz portal) and builds a title-search link. A catalog it doesn't know still works if the pasted link is a search (its `q=`/`searchterm=` value becomes the title).
 - A non-BiblioCommons library opens the nationwide shelf (`lib=shelf`, `public/shelf.json`), and "Check at <library>" opens that catalog's search in the visitor's own browser, so catalogs that block programs still work. Never a web search.
 - A library website (not the catalog) is read for its catalog. If nothing is found, the page asks for the catalog link; "Skip" still opens movies.
+- For Swiss [NetBiblio catalogs](https://github.com/Chrisgpresents/nomad-library/issues/41), "Check at" opens a title search in the visitor's browser. Bern and Interlaken use the popular shelf. Nomad keeps the selected branch on shared hosts, drops old search and account details, and shows no local stock information.
 - Catalog links given for libraries in the directory are stored in D1 `catalogs` and served by `/api/catalogs`, so the next visitor from that library goes straight to movies. Hand-added ones: `public/catalogs.json` ("Name|ST": link).
 
 ## Other catalog systems we copy ourselves (since 11.1.26)

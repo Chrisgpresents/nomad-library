@@ -13,7 +13,8 @@ export async function onRequestPost({ request, env }) {
   const name = clip(b.name, 120), host = clip(b.host, 80).toLowerCase();
   if (!name && !host) return json({ error: "Nothing to count." }, { status: 400 });
   const city = clip(b.city, 60), st = clip(b.st, 3).toUpperCase(), vendor = clip(b.vendor, 40);
-  const key = (host || `${name}|${st}`).toLowerCase().slice(0, 160);
+  const cat = readCatalogLink(clip(b.url, 400));
+  const key = (cat?.key || host || `${name}|${st}`).toLowerCase().slice(0, 160);
   const { n } = await env.DB.prepare("SELECT count(*) n FROM requests").first();
   if (n >= MAX_ROWS) return json({ ok: true }, { headers: { "cache-control": "no-store" } });
   const now = Date.now();
@@ -21,8 +22,7 @@ export async function onRequestPost({ request, env }) {
     "INSERT INTO requests (key, name, city, st, host, vendor, n, first, last) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?7) " +
     "ON CONFLICT(key) DO UPDATE SET n = n + 1, last = ?7, vendor = CASE WHEN ?6 <> '' THEN ?6 ELSE requests.vendor END"
   ).bind(key, name, city, st, host, vendor, now).run();
-  const cat = name && st && readCatalogLink(clip(b.url, 400));
-  if (cat && cat.system !== "bibliocommons") {
+  if (name && st && cat && cat.system !== "bibliocommons") {
     // the first link given stays, unless it was a plain website and this one is a catalog we recognize
     await env.DB.prepare(
       "INSERT INTO catalogs (key, url, system, n, updated) VALUES (?1, ?2, ?3, 1, ?4) " +

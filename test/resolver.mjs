@@ -223,6 +223,66 @@ await test("a German OCLC OPEN catalog is recognized from its link, its pages, o
   const c = await ask("stadtbuecherei.example.de");
   assert.equal(c.body.vendor, "open"); assert.equal(c.body.host, "katalog.example.de");
 });
+const bern = "https://katalog.kob.ch/NetBiblio/";
+const oberland = "https://biblio-oberland-ost.info/NetBiblio/katalog/";
+await test("NetBiblio (#41) keeps the catalogue and branch, dropping searches, account and waiting-room details", async () => {
+  const calls = [];
+  globalThis.fetch = async url => { calls.push(String(url)); return new Response("", { status: 403 }); };
+  for (const [input, root, name] of [
+    ["katalog.kob.ch", bern, "Bern"],
+    [bern + "bp/wr?ticket=private", bern, "Bern"],
+    [bern + "search/shortview?searchTerm=private&return=https://seattle.bibliocommons.com", bern, "Bern"],
+    [oberland + "interlaken", oberland + "interlaken/", "Interlaken"],
+    [oberland.toLowerCase() + "interlaken/search/fullview?searchResultId=123&searchTerm=private#old", oberland + "interlaken/", "Interlaken"],
+    [oberland + "grindelwald/account/login?token=private", oberland + "grindelwald/", "Grindelwald"],
+  ]) {
+    const { status, body } = await ask(input);
+    assert.equal(status, 404); assert.equal(body.vendor, "netbiblio"); assert.equal(body.unknown, false);
+    assert.ok(body.name.includes(name)); assert.equal(body.catalog.url, root);
+    assert.equal(readerId(body.catalog), "");
+    assert.doesNotMatch(JSON.stringify(body), /private|ticket|searchResultId|#old/);
+    const form = root === bern ? "fromStartPage=True" : "searchForm=StartPage";
+    assert.equal(searchLink(body.catalog, "Chéri & Co [DVD]"), root + "search/shortview?searchField=W&searchType=Simple&searchTerm=Ch%C3%A9ri%20%26%20Co&" + form);
+  }
+  assert.deepEqual(calls, []);
+  for (const input of ["https://example.org/?next=/NetBiblio/", "https://example.org/NetBiblioHelp/", "https://katalog.kob.ch.example.org/"])
+    assert.notEqual(readCatalogLink(input)?.system, "netbiblio");
+  assert.equal(readCatalogLink("https://reader:password@katalog.kob.ch/NetBiblio/"), null);
+  assert.equal(readCatalogLink(oberland + "bad%2Fname/"), null);
+});
+await test("NetBiblio homepage search forms and links keep the branch without calling the catalogue", async () => {
+  const calls = [];
+  globalThis.fetch = async url => {
+    calls.push(String(url));
+    if (url === "https://www.kob.ch") return new Response('<form method="get" action="' + bern + 'search/shortview?searchField=W&amp;searchType=Simple&amp;fromStartPage=True"><input name="searchTerm"></form>');
+    if (url === "https://example.ch") return new Response('<a href="/NetBiblio/katalog/west/">Katalog</a>');
+    return new Response('<a href="' + oberland + 'interlaken">Katalogsuche</a><a href="https://biblio-oberland-ost.info/NetBiblio">Verbund</a>');
+  };
+  assert.equal((await ask("www.kob.ch")).body.catalog.url, bern);
+  const { body } = await ask("boedeli-bibliothek.ch");
+  assert.equal(body.catalog.url, oberland + "interlaken/");
+  assert.match(body.name, /Interlaken/);
+  assert.equal((await ask("example.ch")).body.catalog.url, "https://example.ch/NetBiblio/katalog/west/");
+  assert.deepEqual(calls, ["https://www.kob.ch", "https://boedeli-bibliothek.ch", "https://example.ch"]);
+});
+await test("NetBiblio requests and notifications distinguish two libraries at the same host", async () => {
+  const keys = [], subscriptions = [], saved = [];
+  const db = { prepare: sql => ({ first: async () => ({ n: 0 }), bind: (...args) => ({
+    run: async () => {
+      if (sql.startsWith("INSERT INTO requests")) keys.push(args[0]);
+      if (sql.startsWith("INSERT INTO emails")) { subscriptions.push(args[2]); saved.push(args[4]); }
+    }
+  }) }) };
+  const post = (fn, body) => fn({ request: new Request("https://x/api", { method: "POST", body: JSON.stringify(body) }), env: { DB: db } });
+  for (const branch of ["interlaken", "grindelwald", "interlaken"]) {
+    const url = oberland + branch + "/";
+    await post(request, { host: new URL(url).host, vendor: "netbiblio", url });
+    await post(notify, { kind: "library", email: "reader@example.com", lib: { url: url + "account/login?ticket=oldticket" } });
+    assert.equal(saved.at(-1), url);
+  }
+  assert.equal(keys.length, 3); assert.notEqual(keys[0], keys[1]); assert.equal(keys[0], keys[2]);
+  assert.deepEqual(subscriptions, keys);
+});
 await test("a site that is down or slow returns a controlled answer", async () => {
   globalThis.fetch = async () => { throw new DOMException("timeout", "TimeoutError"); };
   const r = await ask("down.example.org"); assert.equal(r.status, 404); assert.equal(r.body.unsupported, true);
