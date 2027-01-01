@@ -46,6 +46,21 @@ export function catalogSystem(href) {
 
 const arenaRoot = path => (path.match(/^((?:\/[\w.-]+)*\/web\/[\w-]+)/i) || ["", "/web/arena"])[1];
 
+// Enterprise can leave the locale out (/client/boone). The search and copy id need the same profile.
+function enterpriseClient(path) {
+  const parts = path.split("/").filter(Boolean), i = parts.indexOf("client");
+  const [first, second, third] = i < 0 ? [] : parts.slice(i + 1);
+  const locale = /^[a-z]{2}_[A-Z]{2}$/.test(first || "") ? first : "";
+  let profile;
+  if (locale) profile = second;
+  else if (first === "rss" && second === "hitlist") profile = third;
+  else if (first && !/^(assets|search|rss|ctx|custom|ws|css)$/i.test(first)) profile = first;
+  // Keep the profile's spelling in links. The copier uses the first segment as its key on a locale-only link.
+  let key = profile || locale || "default";
+  try { key = decodeURIComponent(key); } catch {}
+  return { locale: locale || "en_US", profile: profile?.split(";")[0] || "default", key: key.replace(/[^A-Za-z0-9._-]/g, "-").toLowerCase() };
+}
+
 // -> { url, host, system, find } where find has {q} where the title goes; null when it is not a web address.
 // knownSystem: the system when the page itself told us (a catalog on the library's own domain).
 export function readCatalogLink(input, knownSystem = "") {
@@ -72,8 +87,8 @@ export function readCatalogLink(input, knownSystem = "") {
       find = `${o}/polaris/search/searchresults.aspx?ctx=${ctx}&type=Keyword&term={q}&by=KW&sort=RELEVANCE&limit=&query=&page=0`; break;
     }
     case "enterprise": {
-      const m = p.match(/\/client\/([a-z]{2}_[A-Z]{2})\/([^/]+)/);
-      find = `${o}/client/${m ? m[1] : "en_US"}/${m ? m[2] : "default"}/search/results?qu={q}`; break;
+      const { locale, profile } = enterpriseClient(p);
+      find = `${o}/client/${locale}/${profile}/search/results?qu={q}`; break;
     }
     case "evergreen": {
       const pre = (p.match(/^(.*?)\/eg2?\//) || ["", ""])[1];
@@ -128,6 +143,8 @@ export function nameFromHost(host) {
 // The link that searches this catalog for one title. Falls back to the catalog the visitor gave us.
 export function searchLink(cat, title) {
   if (!cat) return "";
+  // Older saved cards kept the short address but built their search under /default/.
+  if (cat.system === "enterprise" && cat.url && cat.find?.includes("/client/en_US/default/")) cat = readCatalogLink(cat.url, "enterprise") || cat;
   const t = String(title || "").replace(/\s+\/.*$/, "").replace(/\(.*?\)|\[.*?\]/g, " ").replace(/[:;]/g, " ").replace(/\s+/g, " ").trim();
   const q = encodeURIComponent(t || String(title || ""));
   if (cat.find && cat.find.includes("{q}")) return cat.find.replace("{q}", q);
@@ -155,16 +172,7 @@ export function readerId(cat) {
     return clean("polaris." + host + (/^[0-9.]+$/.test(c) ? "_" + c.replace(/\./g, "-") : ""));
   }
   if (cat.system === "enterprise") {
-    const segs = u.pathname.split("/").filter(Boolean), ci = segs.indexOf("client");
-    let profile = "default";
-    if (ci >= 0) {
-      const r = segs.slice(ci + 1);
-      if (r[0] === "rss" && r[1] === "hitlist" && r[2]) profile = r[2];
-      else if (/^[a-z]{2}_[A-Z]{2}$/.test(r[0] || "") && r[1]) profile = r[1];
-      else if (r[0] && !/^(assets|search|rss|ctx|custom|ws|css)$/i.test(r[0])) profile = r[0];
-    }
-    let p = profile; try { p = decodeURIComponent(profile); } catch {}
-    return clean(`enterprise.${host}_${p.replace(/[^A-Za-z0-9._-]/g, "-").toLowerCase()}`);
+    return clean(`enterprise.${host}_${enterpriseClient(u.pathname).key}`);
   }
   if (cat.system === "open") return clean("open." + host);
   if (cat.system === "encore") return ("encore." + host).replace(/[^a-z0-9._-]/g, "");
