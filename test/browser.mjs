@@ -1153,6 +1153,30 @@ scenario("narrow phone layout: no sideways scrolling on home, shelf, detail", as
   try { await page.screenshot({ path: path.join(os.tmpdir(), "nl-mobile-toast.png") }); } catch {}
 });
 
+scenario("combined watchlist: same-year films with a shared title prefix keep their own matches", async b => {
+  const alpha = makeRows("alpha", 40), beta = makeRows("beta", 40);
+  alpha[0][1] = "Harbor: East"; alpha[0][13] = "tt9000001";
+  beta[0][1] = "Harbor: West"; beta[0][13] = "tt9000002";
+  const W = world({ snap: { alpha: { body: snapBody(alpha) }, beta: { body: snapBody(beta) } } });
+  const libs = [{ lib: "alpha", name: "Alpha Public Library" }, { lib: "beta", name: "Beta Public Library" }];
+  const { page } = await newPage(b, W, { seedState: { libs } });
+  await page.goto(`https://${HOST}/?lib=mine`, { waitUntil: "domcontentloaded" });
+  await waitCards(page, 12);
+  await page.click('[data-tab="watch"]');
+  await page.$eval("#wlFile", input => {
+    const csv = "Const,Title,Year\ntt9000002,Harbor: West,1990\ntt9000003,Harbor: North,1990\ntt9000001,Harbor: East,1990";
+    const files = new DataTransfer();
+    files.items.add(new File([csv], "watchlist.csv", { type: "text/csv" }));
+    input.files = files.files;
+    input.dispatchEvent(new Event("change"));
+  });
+  await page.waitForSelector("#wlGrid .card");
+  const titles = await page.$$eval("#wlGrid .ttl", es => es.map(e => e.firstChild.textContent));
+  ok(titles.join("|") === "Harbor: West|Harbor: East", `each match appears once in watchlist order (${titles})`);
+  ok(await page.$eval("#wlMissing", e => e.textContent.includes("Harbor: North")), "the unmatched title stays missing");
+  ok(await page.$eval("#wlCount", e => e.textContent === "2"), "count only the two matching titles");
+});
+
 scenario("several library cards: the list remembers each library, All my libraries merges them, a hold button per library", async b => {
   const W = world({ snap: { alpha: { body: snapBody(makeRows("alpha", 300, { prefix: "FILM" })) }, beta: { body: snapBody(makeRows("beta", 200, { prefix: "FILM" })) } } });
   const { page } = await newPage(b, W);

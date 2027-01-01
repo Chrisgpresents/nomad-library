@@ -1308,11 +1308,11 @@ async function matchWatchlist(lib = S.lib) {
 function mineWatch() {
   const M = S.watch?.matches || {}, libs = readableLibs();
   if (!S.watch?.items?.length || !libs.length || libs.some(e => !M[e.lib])) return null;
-  const k = x => norm(x.t) + "|" + (x.y || "");
-  return S.watch.items.map(it => {
+  // Both lookup paths keep one row per watchlist item, including misses. Titles and years can repeat.
+  return S.watch.items.map((it, i) => {
     const hits = [];
     for (const e of libs) {
-      const m = M[e.lib].find(x => k(x) === k(it));
+      const m = M[e.lib][i];
       for (const h of m?.hits || []) hits.push({ ...h, lib: e.lib, rid: h.rid || h.id, id: e.lib + "~" + (h.rid || h.id) });
     }
     return { ...it, hits };
